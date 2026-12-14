@@ -13,6 +13,7 @@ function esc(s) {
 // ---------- SVG icons ----------
 const I = {
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   idcard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M6 16c.5-1.5 3.5-1.5 4 0"/><line x1="14" y1="10" x2="19" y2="10"/><line x1="14" y1="14" x2="19" y2="14"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
   briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
@@ -104,6 +105,8 @@ section{padding:48px 0;}
 .scard .en{font-size:12px; color:var(--muted); margin-top:-8px;}
 .scard p{font-size:13.5px; color:var(--muted); flex:1;}
 .scard .fee{font-size:13px; font-weight:700; color:var(--green);}
+.scard .time{font-size:12px; font-weight:600; color:#b45309; display:flex; align-items:center; gap:5px; margin-top:-6px;}
+.scard .time svg{width:13px; height:13px;}
 .scard .ribbon{position:absolute; top:14px; right:14px; background:#fee2e2; color:#b91c1c; font-size:11px; font-weight:700; padding:4px 10px; border-radius:99px;}
 
 /* steps */
@@ -269,7 +272,7 @@ function layout(title, bodyHtml, active = '') {
 <div class="topbar">
   <div class="wrap">
     <span>दस्तावेज़ घर बैठे भेजें — फॉर्म हम भर देंगे</span>
-    <a href="tel:${config.PHONE_TEL}">${I.phone} ${esc(config.PHONE_DISPLAY)}</a>
+    <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
   </div>
 </div>
 <header class="site">
@@ -297,8 +300,8 @@ ${bodyHtml}
       </div>
       <div>
         <h4>संपर्क</h4>
-        <a href="tel:${config.PHONE_TEL}">फोन: ${esc(config.PHONE_DISPLAY)}</a>
         <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
+        <span style="display:block;padding:3px 0;color:#64748b">केवल WhatsApp पर संपर्क करें</span>
         ${config.TIMING ? `<span style="display:block;padding:3px 0">समय: ${esc(config.TIMING)}</span>` : ''}
         ${config.ADDRESS ? `<span style="display:block;padding:3px 0">पता: ${esc(config.ADDRESS)}</span>` : ''}
       </div>
@@ -311,7 +314,6 @@ ${bodyHtml}
 </footer>
 <div class="floats">
   <a class="fwa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent('नमस्ते! मुझे सेवा के बारे में जानकारी चाहिए।')}" target="_blank" rel="noopener" title="WhatsApp">${I.chat}</a>
-  <a class="fcall" href="tel:${config.PHONE_TEL}" title="Call">${I.phone}</a>
 </div>
 </body>
 </html>`;
@@ -327,6 +329,7 @@ function homePage(services) {
       <div class="en">${esc(s.nameEn)}</div>
       <p>${esc(s.short)}</p>
       <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
+      ${s.time ? `<div class="time">${I.clock} ${esc(s.time)}</div>` : ''}
       <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
     </div>`).join('');
 
@@ -383,8 +386,7 @@ function homePage(services) {
   <div class="wrap">
     <div class="sec-h"><h2>संपर्क करें — Contact Us</h2><p>कोई भी शक हो तो सीधे बात करें</p></div>
     <div class="contact">
-      <div class="cbox"><div class="ci">${I.phone}</div><div><b>फोन / Call</b><span><a href="tel:${config.PHONE_TEL}">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
-      <div class="cbox"><div class="ci" style="background:#dcfce7;color:#16a34a">${I.chat}</div><div><b>WhatsApp</b><span><a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
+      <div class="cbox"><div class="ci" style="background:#dcfce7;color:#16a34a">${I.chat}</div><div><b>WhatsApp — केवल WhatsApp</b><span><a href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent('नमस्ते! मुझे सेवा के बारे में जानकारी चाहिए।')}" target="_blank" rel="noopener">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
       ${config.TIMING ? `<div class="cbox"><div class="ci">${I.receipt}</div><div><b>समय / Timing</b><span>${esc(config.TIMING)}</span></div></div>` : ''}
       ${config.ADDRESS ? `<div class="cbox"><div class="ci">${I.home}</div><div><b>पता / Address</b><span>${esc(config.ADDRESS)}</span></div></div>` : ''}
     </div>
@@ -402,7 +404,8 @@ function servicesPage(services) {
       <h3>${esc(s.name)}</h3>
       <div class="en">${esc(s.nameEn)}</div>
       <p>${esc(s.short)}</p>
-      <div class="fee">सेवा शुल्क: ${esc(s.fee)}</div>
+      <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
+      ${s.time ? `<div class="time">${I.clock} ${esc(s.time)}</div>` : ''}
       <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
     </div>`).join('');
   const body = `
@@ -454,7 +457,7 @@ function serviceDetailPage(svc) {
       <div class="en">${esc(svc.nameEn)}</div>
       <p>${esc(svc.desc)}</p>
     </div>
-    <div class="fee-tag"><small>सेवा शुल्क</small><b>${esc(svc.fee)}</b><small>${esc(svc.feeNote || '')}</small></div>
+    <div class="fee-tag"><small>सेवा शुल्क</small><b>${esc(svc.fee)}</b><small>${esc(svc.feeNote || '')}</small>${svc.time ? `<small style="display:block; margin-top:4px; color:#b45309; font-weight:600;">${I.clock} ${esc(svc.time)}</small>` : ''}</div>
   </div>
   ${svc.note ? `<div class="note">${esc(svc.note)}</div>` : ''}
 
@@ -596,7 +599,7 @@ function receiptPage(sub) {
     <h3 style="font-size:15px;margin:16px 0 6px;">अपलोड किए गए दस्तावेज़</h3>
     ${docs || '<div class="docline"><span>अभी कोई दस्तावेज़ अपलोड नहीं हुआ — बाद में WhatsApp पर भेजें</span></div>'}
     <div style="background:#fefce8; border:1px solid #fde68a; border-radius:12px; padding:12px 14px; font-size:13.5px; margin-top:16px;">
-      <b>आगे क्या होगा?</b> हम आपका विवरण जाँचकर सरकारी पोर्टल पर आवेदन भर देंगे। अगर कोई दस्तावेज़ कम है तो हम ${esc(config.PHONE_DISPLAY)} पर संपर्क करेंगे। कोई सुधार करना हो तो WhatsApp पर रसीद नंबर भेजें।
+      <b>आगे क्या होगा?</b> हम आपका विवरण जाँचकर सरकारी पोर्टल पर आवेदन भर देंगे। अगर कोई दस्तावेज़ कम है तो हम आपको ${esc(config.PHONE_DISPLAY)} (WhatsApp) पर संपर्क करेंगे। कोई सुधार करना हो तो WhatsApp पर रसीद नंबर भेजें।
     </div>
     <div class="no-print" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
       <button class="btn" onclick="window.print()">${I.print} रसीद प्रिंट / सेव करें</button>

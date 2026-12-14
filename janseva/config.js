@@ -10,10 +10,11 @@ module.exports = {
     sub: 'All Government Forms & Services at your Home',
   },
 
-  // APNA NUMBER YAHAN BADLEIN (abhi placeholder hai)
-  PHONE_DISPLAY: '98XXXXXXXX',          // website par dikhne wala number
-  PHONE_TEL: '9198XXXXXXXX',            // call button ke liye (91 + number, X hata dena)
-  WHATSAPP: '9198XXXXXXXX',             // WhatsApp number (91 + number, X hata dena)
+  // APNA NUMBER (sirf WhatsApp)
+  PHONE_DISPLAY: '7835908508',          // website par dikhne wala number
+  PHONE_TEL: '917835908508',            // backup (ab website par call button nahi hai)
+  WHATSAPP: '917835908508',             // WhatsApp number (91 + number)
+  ONLY_WHATSAPP: true,                  // sirf WhatsApp button dikhega
 
   ADDRESS: '',                          // pata ho to likhein, blank chhodne par nahi dikhega
   TIMING: 'सोमवार – रविवार, सुबह 9:00 – शाम 7:00',

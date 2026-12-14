@@ -1,0 +1,636 @@
+     1→     1→// ============================================================
+     2→     2→//  Customer-facing pages (Hindi + English mix)
+     3→     3→// ============================================================
+     4→     4→const config = require('./config');
+     5→     5→const { commonFields, addressFields } = require('./services');
+     6→     6→
+     7→     7→function esc(s) {
+     8→     8→  return String(s == null ? '' : s)
+     9→     9→    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    10→    10→    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    11→    11→}
+    12→    12→
+    13→    13→// ---------- SVG icons ----------
+    14→    14→const I = {
+    15→    15→  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    16→    16→  idcard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M6 16c.5-1.5 3.5-1.5 4 0"/><line x1="14" y1="10" x2="19" y2="10"/><line x1="14" y1="14" x2="19" y2="14"/></svg>',
+    17→    17→  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+    18→    18→  briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+    19→    19→  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h16v20l-3-2-2.5 2L12 20l-2.5 2L7 20l-3 2z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>',
+    20→    20→  rupee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 8h12"/><path d="M6 13l8.5 0a3.5 3.5 0 0 1 0 8L6 21l0 0"/></svg>',
+    21→    21→  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+    22→    22→  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+    23→    23→  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+    24→    24→  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+    25→    25→  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg>',
+    26→    26→  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+    27→    27→};
+    28→    28→
+    29→    29→const STATUS = {
+    30→    30→  pending:   { label: 'स्वीकार हुआ — Pending', cls: 'st-pending' },
+    31→    31→  processing:{ label: 'प्रक्रिया में — Processing', cls: 'st-processing' },
+    32→    32→  completed: { label: 'पूर्ण हुआ — Completed', cls: 'st-completed' },
+    33→    33→  cancelled: { label: 'रद्द — Cancelled', cls: 'st-cancelled' },
+    34→    34→};
+    35→    35→function badge(st) {
+    36→    36→  const s = STATUS[st] || STATUS.pending;
+    37→    37→  return `<span class="badge ${s.cls}">${s.label}</span>`;
+    38→    38→}
+    39→    39→
+    40→    40→// ---------- CSS ----------
+    41→    41→const css = `
+    42→    42→:root{
+    43→    43→  --blue:#1e40af; --blue2:#2563eb; --saffron:#f59e0b; --wa:#25d366;
+    44→    44→  --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#64748b;
+    45→    45→  --line:#e2e8f0; --red:#dc2626; --green:#16a34a;
+    46→    46→}
+    47→    47→*{box-sizing:border-box; margin:0; padding:0;}
+    48→    48→html{scroll-behavior:smooth;}
+    49→    49→body{font-family:'Noto Sans Devanagari','Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.6;}
+    50→    50→.wrap{max-width:1100px; margin:0 auto; padding:0 16px;}
+    51→    51→a{color:var(--blue2); text-decoration:none;}
+    52→    52→img{max-width:100%;}
+    53→    53→
+    54→    54→/* header */
+    55→    55→.topbar{background:#0f2a6b; color:#dbeafe; font-size:13px; padding:7px 0;}
+    56→    56→.topbar .wrap{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;}
+    57→    57→.topbar a{color:#fff; display:inline-flex; align-items:center; gap:6px;}
+    58→    58→.topbar svg{width:14px; height:14px;}
+    59→    59→header.site{background:#fff; box-shadow:0 2px 10px rgba(15,42,107,.08); position:sticky; top:0; z-index:50;}
+    60→    60→header.site .wrap{display:flex; align-items:center; justify-content:space-between; padding:12px 16px; flex-wrap:wrap; gap:10px;}
+    61→    61→.brand{display:flex; align-items:center; gap:12px;}
+    62→    62→.brand .logo{width:48px; height:48px; border-radius:12px; background:linear-gradient(135deg,var(--blue),var(--saffron)); color:#fff; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:700; flex-shrink:0;}
+    63→    63→.brand b{font-size:20px; color:var(--blue); display:block; line-height:1.2;}
+    64→    64→.brand small{color:var(--muted); font-size:12px; letter-spacing:.5px;}
+    65→    65→nav.main{display:flex; gap:4px; flex-wrap:wrap;}
+    66→    66→nav.main a{padding:8px 14px; border-radius:10px; color:#334155; font-weight:600; font-size:15px;}
+    67→    67→nav.main a:hover, nav.main a.on{background:#eff6ff; color:var(--blue);}
+    68→    68→.btn{display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--blue2); color:#fff; border:none; padding:11px 22px; border-radius:12px; font-size:15px; font-weight:600; cursor:pointer; font-family:inherit; transition:.2s;}
+    69→    69→.btn:hover{background:var(--blue);}
+    70→    70→.btn.wa{background:var(--wa);} .btn.wa:hover{background:#1da851;}
+    71→    71→.btn.orange{background:var(--saffron);} .btn.orange:hover{background:#d97706;}
+    72→    72→.btn.out{background:#fff; color:var(--blue2); border:2px solid var(--blue2);}
+    73→    73→.btn.out:hover{background:#eff6ff;}
+    74→    74→.btn svg{width:18px; height:18px;}
+    75→    75→.btn.sm{padding:7px 14px; font-size:13px; border-radius:9px;}
+    76→    76→.btn.danger{background:var(--red);} .btn.danger:hover{background:#b91c1c;}
+    77→    77→
+    78→    78→/* hero */
+    79→    79→.hero{background:linear-gradient(135deg,#0f2a6b 0%,#1e40af 55%,#2563eb 100%); color:#fff; padding:56px 0 64px; position:relative; overflow:hidden;}
+    80→    80→.hero:after{content:''; position:absolute; right:-90px; top:-90px; width:320px; height:320px; border-radius:50%; background:rgba(255,255,255,.07);}
+    81→    81→.hero:before{content:''; position:absolute; left:-60px; bottom:-120px; width:260px; height:260px; border-radius:50%; background:rgba(245,158,11,.15);}
+    82→    82→.hero .wrap{position:relative; z-index:2;}
+    83→    83→.hero .kicker{display:inline-block; background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.3); padding:6px 14px; border-radius:99px; font-size:13px; font-weight:600; margin-bottom:16px;}
+    84→    84→.hero h1{font-size:38px; line-height:1.25; margin-bottom:12px;}
+    85→    85→.hero h1 span{color:#fbbf24;}
+    86→    86→.hero p{font-size:17px; color:#dbeafe; max-width:560px; margin-bottom:24px;}
+    87→    87→.hero .acts{display:flex; gap:12px; flex-wrap:wrap;}
+    88→    88→.hero .chips{display:flex; gap:10px; margin-top:28px; flex-wrap:wrap;}
+    89→    89→.chip{background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); padding:8px 16px; border-radius:12px; font-size:14px; font-weight:600;}
+    90→    90→
+    91→    91→/* sections */
+    92→    92→section{padding:48px 0;}
+    93→    93→.sec-h{text-align:center; margin-bottom:30px;}
+    94→    94→.sec-h h2{font-size:28px; color:var(--blue); margin-bottom:6px;}
+    95→    95→.sec-h p{color:var(--muted); font-size:15px;}
+    96→    96→
+    97→    97→/* service cards */
+    98→    98→.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(255px,1fr)); gap:16px;}
+    99→    99→.scard{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:10px; transition:.2s; position:relative;}
+   100→   100→.scard:hover{transform:translateY(-3px); box-shadow:0 10px 24px rgba(30,64,175,.12); border-color:#bfdbfe;}
+   101→   101→.scard .ic{width:46px; height:46px; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#fff;}
+   102→   102→.scard .ic svg{width:24px; height:24px;}
+   103→   103→.scard h3{font-size:17px; color:var(--text);}
+   104→   104→.scard .en{font-size:12px; color:var(--muted); margin-top:-8px;}
+   105→   105→.scard p{font-size:13.5px; color:var(--muted); flex:1;}
+   106→   106→.scard .fee{font-size:13px; font-weight:700; color:var(--green);}
+   107→   107→.scard .ribbon{position:absolute; top:14px; right:14px; background:#fee2e2; color:#b91c1c; font-size:11px; font-weight:700; padding:4px 10px; border-radius:99px;}
+   108→   108→
+   109→   109→/* steps */
+   110→   110→.steps{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px;}
+   111→   111→.step{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; text-align:center;}
+   112→   112→.step .no{width:44px; height:44px; border-radius:50%; background:#eff6ff; color:var(--blue2); font-weight:800; font-size:19px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;}
+   113→   113→.step h3{font-size:16px; margin-bottom:6px;}
+   114→   114→.step p{font-size:13.5px; color:var(--muted);}
+   115→   115→
+   116→   116→/* features */
+   117→   117→.feats{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px;}
+   118→   118→.feat{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px;}
+   119→   119→.feat .fi{width:40px; height:40px; border-radius:10px; background:#fef3c7; color:#b45309; display:flex; align-items:center; justify-content:center; margin-bottom:10px;}
+   120→   120→.feat .fi svg{width:20px; height:20px;}
+   121→   121→.feat h3{font-size:15.5px; margin-bottom:4px;}
+   122→   122→.feat p{font-size:13.5px; color:var(--muted);}
+   123→   123→
+   124→   124→/* contact */
+   125→   125→.contact{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px; display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px;}
+   126→   126→.cbox{display:flex; gap:12px; align-items:flex-start;}
+   127→   127→.cbox .ci{width:42px; height:42px; border-radius:12px; background:#eff6ff; color:var(--blue2); display:flex; align-items:center; justify-content:center; flex-shrink:0;}
+   128→   128→.cbox .ci svg{width:20px; height:20px;}
+   129→   129→.cbox b{display:block; font-size:14px;}
+   130→   130→.cbox span{color:var(--muted); font-size:14px;}
+   131→   131→
+   132→   132→/* service detail */
+   133→   133→.crumbs{font-size:13px; color:var(--muted); padding:16px 0 0;}
+   134→   134→.crumbs a{color:var(--muted);}
+   135→   135→.svc-head{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:24px; margin:16px 0; display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap;}
+   136→   136→.svc-head .ic{width:60px; height:60px; border-radius:14px; display:flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0;}
+   137→   137→.svc-head .ic svg{width:30px; height:30px;}
+   138→   138→.svc-head h1{font-size:24px; color:var(--blue);}
+   139→   139→.svc-head .en{color:var(--muted); font-size:14px;}
+   140→   140→.svc-head p{margin-top:8px; font-size:14.5px; color:#475569; max-width:640px;}
+   141→   141→.fee-tag{margin-left:auto; text-align:center; background:#f0fdf4; border:1px solid #bbf7d0; color:var(--green); border-radius:14px; padding:10px 18px;}
+   142→   142→.fee-tag b{font-size:22px; display:block;}
+   143→   143→.fee-tag small{font-size:11.5px; color:var(--muted);}
+   144→   144→.note{background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:12px 16px; border-radius:12px; font-size:14px; margin-bottom:16px;}
+   145→   145→.cols{display:grid; grid-template-columns:1fr 1.4fr; gap:18px; align-items:start;}
+   146→   146→@media(max-width:860px){ .cols{grid-template-columns:1fr;} }
+   147→   147→.panel{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px;}
+   148→   148→.panel h2{font-size:18px; color:var(--blue); margin-bottom:14px; display:flex; align-items:center; gap:8px;}
+   149→   149→.panel h2 svg{width:20px; height:20px; flex-shrink:0;}
+   150→   150→.doc-link svg{width:15px; height:15px; flex-shrink:0;}
+   151→   151→.dlist{list-style:none;}
+   152→   152→.dlist li{display:flex; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line); font-size:14.5px; align-items:flex-start;}
+   153→   153→.dlist li:last-child{border:none;}
+   154→   154→.dlist .ck{color:var(--green); flex-shrink:0; margin-top:3px;}
+   155→   155→.dlist .ck svg{width:16px; height:16px; display:block;}
+   156→   156→.dlist small{display:block; color:var(--muted); font-size:12px;}
+   157→   157→
+   158→   158→/* forms */
+   159→   159→.form-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+   160→   160→@media(max-width:640px){ .form-grid{grid-template-columns:1fr;} }
+   161→   161→.fg label{display:block; font-size:13.5px; font-weight:600; margin-bottom:5px; color:#334155;}
+   162→   162→.fg label i{color:var(--red); font-style:normal;}
+   163→   163→.fg input,.fg select,.fg textarea{width:100%; padding:11px 13px; border:1.5px solid #cbd5e1; border-radius:11px; font-size:15px; font-family:inherit; background:#fff; color:var(--text);}
+   164→   164→.fg input:focus,.fg select:focus,.fg textarea:focus{outline:none; border-color:var(--blue2); box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+   165→   165→.fg small{color:var(--muted); font-size:11.5px; display:block; margin-top:3px;}
+   166→   166→.fg.full{grid-column:1/-1;}
+   167→   167→.fsec{grid-column:1/-1; font-size:15px; font-weight:700; color:var(--blue); border-top:1.5px solid var(--line); padding-top:16px; margin-top:6px; display:flex; align-items:center; gap:8px;}
+   168→   168→.file-in{padding:9px !important; font-size:13px !important; background:#f8fafc !important;}
+   169→   169→.err{background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; padding:12px 16px; border-radius:12px; margin-bottom:16px; font-size:14px;}
+   170→   170→.ok{background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; padding:12px 16px; border-radius:12px; margin-bottom:16px; font-size:14px;}
+   171→   171→
+   172→   172→/* status / receipt */
+   173→   173→.status-card{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px; max-width:720px; margin:0 auto;}
+   174→   174→.searchbox{display:flex; gap:10px; max-width:520px; margin:0 auto;}
+   175→   175→.searchbox input{flex:1; padding:12px 15px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:15px; text-transform:uppercase;}
+   176→   176→.searchbox input:focus{outline:none; border-color:var(--blue2);}
+   177→   177→.big-receipt{background:linear-gradient(135deg,#0f2a6b,#1e40af); color:#fff; border-radius:16px; padding:20px 24px; text-align:center; margin-bottom:20px;}
+   178→   178→.big-receipt small{color:#93c5fd; font-size:12px; letter-spacing:1px;}
+   179→   179→.big-receipt b{font-size:30px; letter-spacing:2px; display:block;}
+   180→   180→.kv{display:grid; grid-template-columns:170px 1fr; gap:6px 14px; font-size:14.5px;}
+   181→   181→.kv dt{color:var(--muted);} .kv dd{font-weight:600;}
+   182→   182→.badge{display:inline-block; padding:5px 13px; border-radius:99px; font-size:12.5px; font-weight:700;}
+   183→   183→.st-pending{background:#fef3c7; color:#92400e;}
+   184→   184→.st-processing{background:#dbeafe; color:#1e40af;}
+   185→   185→.st-completed{background:#dcfce7; color:#166534;}
+   186→   186→.st-cancelled{background:#fee2e2; color:#991b1b;}
+   187→   187→.timeline{display:flex; margin:22px 0 8px;}
+   188→   188→.timeline .tnode{flex:1; text-align:center; position:relative; font-size:12px; color:var(--muted);}
+   189→   189→.timeline .tnode:before{content:''; width:16px; height:16px; border-radius:50%; background:#e2e8f0; margin:0 auto 6px; display:block; position:relative; z-index:2; border:3px solid #fff; box-shadow:0 0 0 1.5px #cbd5e1;}
+   190→   190→.timeline .tnode:after{content:''; position:absolute; top:8px; left:-50%; width:100%; height:2px; background:#e2e8f0; z-index:1;}
+   191→   191→.timeline .tnode:first-child:after{display:none;}
+   192→   192→.timeline .tnode.done:before{background:var(--green); box-shadow:0 0 0 1.5px var(--green);}
+   193→   193→.timeline .tnode.done{color:var(--green); font-weight:700;}
+   194→   194→.timeline .tnode.done:after{background:var(--green);}
+   195→   195→.docline{display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px dashed var(--line); font-size:14px;}
+   196→   196→.docline:last-child{border:none;}
+   197→   197→.print-area{display:none;}
+   198→   198→
+   199→   199→/* footer */
+   200→   200→footer.site{background:#0f2a6b; color:#93a7d9; padding:36px 0 90px; margin-top:30px; font-size:14px;}
+   201→   201→footer.site .cols{display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:24px;}
+   202→   202→@media(max-width:720px){ footer.site .cols{grid-template-columns:1fr;} }
+   203→   203→footer.site h4{color:#fff; margin-bottom:10px; font-size:15px;}
+   204→   204→footer.site a{color:#bfdbfe; display:block; padding:3px 0;}
+   205→   205→footer.site .copy{border-top:1px solid rgba(255,255,255,.12); margin-top:22px; padding-top:16px; font-size:12.5px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
+   206→   206→footer.site .copy a{display:inline;}
+   207→   207→
+   208→   208→/* floating buttons */
+   209→   209→.floats{position:fixed; right:16px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:60;}
+   210→   210→.floats a{width:54px; height:54px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 8px 20px rgba(0,0,0,.25);}
+   211→   211→.floats a svg{width:24px; height:24px;}
+   212→   212→.floats .fwa{background:var(--wa);} .floats .fcall{background:var(--blue2);}
+   213→   213→
+   214→   214→/* admin */
+   215→   215→.adm-wrap{max-width:1150px; margin:24px auto; padding:0 16px;}
+   216→   216→.stat-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px;}
+   217→   217→.stat{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; text-align:center;}
+   218→   218→.stat b{font-size:26px; display:block;}
+   219→   219→.stat span{font-size:12.5px; color:var(--muted);}
+   220→   220→.stat.blue b{color:var(--blue2);} .stat.amber b{color:#b45309;} .stat.green b{color:var(--green);} .stat.red b{color:var(--red);}
+   221→   221→.filters{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;}
+   222→   222→.filters select,.filters input{padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
+   223→   223→table.tbl{width:100%; background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; border-collapse:separate; border-spacing:0; font-size:14px;}
+   224→   224→table.tbl th{background:#f1f5f9; text-align:left; padding:10px 12px; font-size:12.5px; color:#475569; text-transform:uppercase; letter-spacing:.4px;}
+   225→   225→table.tbl td{padding:10px 12px; border-top:1px solid var(--line); vertical-align:top;}
+   226→   226→table.tbl tr:hover td{background:#f8fafc;}
+   227→   227→.table-scroll{overflow-x:auto; border-radius:14px;}
+   228→   228→.login-box{max-width:400px; margin:60px auto; background:#fff; border:1px solid var(--line); border-radius:18px; padding:30px;}
+   229→   229→.login-box h1{font-size:22px; color:var(--blue); margin-bottom:6px;}
+   230→   230→.login-box p{color:var(--muted); font-size:13.5px; margin-bottom:18px;}
+   231→   231→.doc-link{display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:var(--blue2); padding:6px 12px; border-radius:9px; font-size:13px; font-weight:600; margin:4px 6px 0 0;}
+   232→   232→.doc-link:hover{background:#dbeafe;}
+   233→   233→
+   234→   234→@media(max-width:640px){
+   235→   235→  .hero h1{font-size:28px;}
+   236→   236→  .hero{padding:40px 0 48px;}
+   237→   237→  section{padding:34px 0;}
+   238→   238→  .kv{grid-template-columns:1fr; gap:2px;}
+   239→   239→  .kv dt{margin-top:8px;}
+   240→   240→  .fee-tag{margin-left:0;}
+   241→   241→}
+   242→   242→@media print{
+   243→   243→  header.site, footer.site, .floats, .topbar, .no-print{display:none !important;}
+   244→   244→  body{background:#fff;}
+   245→   245→  .status-card{border:none; max-width:100%;}
+   246→   246→}
+   247→   247→`;
+   248→   248→
+   249→   249→// ---------- layout ----------
+   250→   250→function layout(title, bodyHtml, active = '') {
+   251→   251→  const nav = [
+   252→   252→    ['/', 'होम', 'home'],
+   253→   253→    ['/sevayen', 'सेवाएँ', 'services'],
+   254→   254→    ['/status', 'स्टेटस चेक', 'status'],
+   255→   255→    ['/#contact', 'संपर्क', 'contact'],
+   256→   256→  ].map(([href, label, key]) => `<a href="${href}" class="${active === key ? 'on' : ''}">${label}</a>`).join('');
+   257→   257→
+   258→   258→  return `<!DOCTYPE html>
+   259→   259→<html lang="hi">
+   260→   260→<head>
+   261→   261→<meta charset="UTF-8">
+   262→   262→<meta name="viewport" content="width=device-width, initial-scale=1.0">
+   263→   263→<title>${esc(title)} | ${config.BRAND.en}</title>
+   264→   264→<link rel="preconnect" href="https://fonts.googleapis.com">
+   265→   265→<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+   266→   266→<style>${css}</style>
+   267→   267→</head>
+   268→   268→<body>
+   269→   269→<div class="topbar">
+   270→   270→  <div class="wrap">
+   271→   271→    <span>दस्तावेज़ घर बैठे भेजें — फॉर्म हम भर देंगे</span>
+   272→   272→    <a href="tel:${config.PHONE_TEL}">${I.phone} ${esc(config.PHONE_DISPLAY)}</a>
+   273→   273→  </div>
+   274→   274→</div>
+   275→   275→<header class="site">
+   276→   276→  <div class="wrap">
+   277→   277→    <a href="/" class="brand">
+   278→   278→      <div class="logo">ह</div>
+   279→   279→      <div><b>${esc(config.BRAND.hi)}</b><small>${esc(config.BRAND.en.toUpperCase())}</small></div>
+   280→   280→    </a>
+   281→   281→    <nav class="main">${nav}</nav>
+   282→   282→  </div>
+   283→   283→</header>
+   284→   284→${bodyHtml}
+   285→   285→<footer class="site">
+   286→   286→  <div class="wrap">
+   287→   287→    <div class="cols">
+   288→   288→      <div>
+   289→   289→        <h4>${esc(config.BRAND.hi)} — ${esc(config.BRAND.en)}</h4>
+   290→   290→        <p>${esc(config.BRAND.tagline)} सभी सरकारी फॉर्म और सेवाएँ — आय, जाति, निवास प्रमाण पत्र, PAN, ई-श्रम, राशन कार्ड, MSME, GST, ITR और सभी मुख्यमंत्री योजनाएँ।</p>
+   291→   291→      </div>
+   292→   292→      <div>
+   293→   293→        <h4>जरूरी लिंक</h4>
+   294→   294→        <a href="/sevayen">सभी सेवाएँ</a>
+   295→   295→        <a href="/status">फॉर्म स्टेटस चेक करें</a>
+   296→   296→        <a href="/#contact">संपर्क करें</a>
+   297→   297→      </div>
+   298→   298→      <div>
+   299→   299→        <h4>संपर्क</h4>
+   300→   300→        <a href="tel:${config.PHONE_TEL}">फोन: ${esc(config.PHONE_DISPLAY)}</a>
+   301→   301→        <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
+   302→   302→        ${config.TIMING ? `<span style="display:block;padding:3px 0">समय: ${esc(config.TIMING)}</span>` : ''}
+   303→   303→        ${config.ADDRESS ? `<span style="display:block;padding:3px 0">पता: ${esc(config.ADDRESS)}</span>` : ''}
+   304→   304→      </div>
+   305→   305→    </div>
+   306→   306→    <div class="copy">
+   307→   307→      <span>© ${new Date().getFullYear()} ${esc(config.BRAND.en)} — सभी अधिकार सुरक्षित</span>
+   308→   308→      <a href="/admin" style="color:#64748b;">Admin Login</a>
+   309→   309→    </div>
+   310→   310→  </div>
+   311→   311→</footer>
+   312→   312→<div class="floats">
+   313→   313→  <a class="fwa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent('नमस्ते! मुझे सेवा के बारे में जानकारी चाहिए।')}" target="_blank" rel="noopener" title="WhatsApp">${I.chat}</a>
+   314→   314→  <a class="fcall" href="tel:${config.PHONE_TEL}" title="Call">${I.phone}</a>
+   315→   315→</div>
+   316→   316→</body>
+   317→   317→</html>`;
+   318→   318→}
+   319→   319→
+   320→   320→// ---------- home ----------
+   321→   321→function homePage(services) {
+   322→   322→  const cards = services.map((s) => `
+   323→   323→    <div class="scard">
+   324→   324→      ${s.badge ? `<span class="ribbon">${esc(s.badge)}</span>` : ''}
+   325→   325→      <div class="ic" style="background:${s.color}">${I[s.icon]}</div>
+   326→   326→      <h3>${esc(s.name)}</h3>
+   327→   327→      <div class="en">${esc(s.nameEn)}</div>
+   328→   328→      <p>${esc(s.short)}</p>
+   329→   329→      <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
+   330→   330→      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+   331→   331→    </div>`).join('');
+   332→   332→
+   333→   333→  const body = `
+   334→   334→<section class="hero">
+   335→   335→  <div class="wrap">
+   336→   336→    <span class="kicker">Uttar Pradesh — Online Jan Seva Kendra</span>
+   337→   337→    <h1>घर बैठे होगा सब <span>सरकारी काम</span></h1>
+   338→   338→    <p>आय, जाति, निवास प्रमाण पत्र से लेकर PAN, ई-श्रम, राशन कार्ड, GST, ITR और मुख्यमंत्री योजनाओं तक — बस घर बैठे फॉर्म भरें और दस्तावेज़ की फोटो अपलोड करें। आपका पूरा आवेदन हम तैयार कर देंगे।</p>
+   339→   339→    <div class="acts">
+   340→   340→      <a class="btn orange" href="#services">सभी सेवाएँ देखें</a>
+   341→   341→      <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+   342→   342→    </div>
+   343→   343→    <div class="chips">
+   344→   344→      <span class="chip">${services.length}+ सेवाएँ</span>
+   345→   345→      <span class="chip">घर बैठे आवेदन</span>
+   346→   346→      <span class="chip">दस्तावेज़ की पूरी सूची</span>
+   347→   347→      <span class="chip">स्टेटस चेक सुविधा</span>
+   348→   348→    </div>
+   349→   349→  </div>
+   350→   350→</section>
+   351→   351→
+   352→   352→<section id="services">
+   353→   353→  <div class="wrap">
+   354→   354→    <div class="sec-h"><h2>हमारी सेवाएँ — Our Services</h2><p>हर सेवा का अलग फॉर्म — क्लिक करें और 5 मिनट में आवेदन पूरा करें</p></div>
+   355→   355→    <div class="grid">${cards}</div>
+   356→   356→  </div>
+   357→   357→</section>
+   358→   358→
+   359→   359→<section style="background:#fff; border-top:1px solid var(--line);">
+   360→   360→  <div class="wrap">
+   361→   361→    <div class="sec-h"><h2>कैसे काम करता है? — How It Works</h2><p>सिर्फ 3 आसान स्टेप</p></div>
+   362→   362→    <div class="steps">
+   363→   363→      <div class="step"><div class="no">1</div><h3>सेवा चुनें</h3><p>ऊपर से अपनी ज़रूरी सेवा चुनें — वहाँ दस्तावेज़ की पूरी सूची भी दिखेगी।</p></div>
+   364→   364→      <div class="step"><div class="no">2</div><h3>फॉर्म + दस्तावेज़ भेजें</h3><p>घर बैठे ऑनलाइन फॉर्म भरें और दस्तावेज़ की फोटो/PDF अपलोड कर दें।</p></div>
+   365→   365→      <div class="step"><div class="no">3</div><h3>हम आवेदन भर देंगे</h3><p>हम आपका सरकारी पोर्टल फॉर्म भरकर आवेदन जमा कर देंगे। रसीद नंबर से स्टेटस चेक करें।</p></div>
+   366→   366→    </div>
+   367→   367→  </div>
+   368→   368→</section>
+   369→   369→
+   370→   370→<section>
+   371→   371→  <div class="wrap">
+   372→   372→    <div class="sec-h"><h2>हम क्यों बेहतर हैं? — Why Us</h2></div>
+   373→   373→    <div class="feats">
+   374→   374→      <div class="feat"><div class="fi">${I.home}</div><h3>घर बैठे आवेदन</h3><p>केंद्र आने की ज़रूरत नहीं — फोन से भी काम हो जाएगा।</p></div>
+   375→   375→      <div class="feat"><div class="fi">${I.doc}</div><h3>सही दस्तावेज़ सूची</h3><p>हर सेवा के लिए ज़रूरी दस्तावेज़ पहले ही साफ-साफ दिख जाते हैं।</p></div>
+   376→   376→      <div class="feat"><div class="fi">${I.receipt}</div><h3>रसीद + स्टेटस चेक</h3><p>हर आवेदन की रसीद मिलेगी, स्टेटस ऑनलाइन चेक किया जा सकता है।</p></div>
+   377→   377→      <div class="feat"><div class="fi">${I.shield}</div><h3>भरोसेमंद सेवा</h3><p>आपकी जानकारी सिर्फ फॉर्म भरने के काम में इस्तेमाल होती है।</p></div>
+   378→   378→    </div>
+   379→   379→  </div>
+   380→   380→</section>
+   381→   381→
+   382→   382→<section id="contact" style="background:#fff; border-top:1px solid var(--line);">
+   383→   383→  <div class="wrap">
+   384→   384→    <div class="sec-h"><h2>संपर्क करें — Contact Us</h2><p>कोई भी शक हो तो सीधे बात करें</p></div>
+   385→   385→    <div class="contact">
+   386→   386→      <div class="cbox"><div class="ci">${I.phone}</div><div><b>फोन / Call</b><span><a href="tel:${config.PHONE_TEL}">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
+   387→   387→      <div class="cbox"><div class="ci" style="background:#dcfce7;color:#16a34a">${I.chat}</div><div><b>WhatsApp</b><span><a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
+   388→   388→      ${config.TIMING ? `<div class="cbox"><div class="ci">${I.receipt}</div><div><b>समय / Timing</b><span>${esc(config.TIMING)}</span></div></div>` : ''}
+   389→   389→      ${config.ADDRESS ? `<div class="cbox"><div class="ci">${I.home}</div><div><b>पता / Address</b><span>${esc(config.ADDRESS)}</span></div></div>` : ''}
+   390→   390→    </div>
+   391→   391→  </div>
+   392→   392→</section>`;
+   393→   393→  return layout(config.BRAND.hi + ' — घर बैठे सरकारी काम', body, 'home');
+   394→   394→}
+   395→   395→
+   396→   396→// ---------- services list ----------
+   397→   397→function servicesPage(services) {
+   398→   398→  const cards = services.map((s) => `
+   399→   399→    <div class="scard">
+   400→   400→      ${s.badge ? `<span class="ribbon">${esc(s.badge)}</span>` : ''}
+   401→   401→      <div class="ic" style="background:${s.color}">${I[s.icon]}</div>
+   402→   402→      <h3>${esc(s.name)}</h3>
+   403→   403→      <div class="en">${esc(s.nameEn)}</div>
+   404→   404→      <p>${esc(s.short)}</p>
+   405→   405→      <div class="fee">सेवा शुल्क: ${esc(s.fee)}</div>
+   406→   406→      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+   407→   407→    </div>`).join('');
+   408→   408→  const body = `
+   409→   409→<section class="hero" style="padding:36px 0 40px;"><div class="wrap">
+   410→   410→  <h1 style="font-size:30px;">सभी सेवाएँ — All Services</h1>
+   411→   411→  <p>जो सेवा चाहिए उस पर क्लिक करें — दस्तावेज़ की सूची और फॉर्म वहीं मिलेगा।</p>
+   412→   412→</div></section>
+   413→   413→<section><div class="wrap"><div class="grid">${cards}</div></div></section>`;
+   414→   414→  return layout('सभी सेवाएँ', body, 'services');
+   415→   415→}
+   416→   416→
+   417→   417→// ---------- field html ----------
+   418→   418→function fieldHtml(f) {
+   419→   419→  const req = f.required ? '<i> *</i>' : '';
+   420→   420→  if (f.type === 'select') {
+   421→   421→    return `<div class="fg"><label>${esc(f.label)}${req}</label>
+   422→   422→      <select name="${f.name}" ${f.required ? 'required' : ''}>
+   423→   423→        <option value="">— चुनें —</option>
+   424→   424→        ${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}
+   425→   425→      </select></div>`;
+   426→   426→  }
+   427→   427→  const len = f.len ? `minlength="${f.len}" maxlength="${f.len}"` : '';
+   428→   428→  return `<div class="fg"><label>${esc(f.label)}${req}</label>
+   429→   429→    <input type="${f.type}" name="${f.name}" placeholder="${esc(f.ph || '')}" ${f.required ? 'required' : ''} ${len}>
+   430→   430→    ${f.len ? `<small>${f.len} अंक</small>` : ''}</div>`;
+   431→   431→}
+   432→   432→
+   433→   433→// ---------- service detail + form ----------
+   434→   434→function serviceDetailPage(svc) {
+   435→   435→  const docList = svc.docs.map((d) => `<li><span class="ck">${I.check}</span><span>${esc(d)}</span></li>`).join('');
+   436→   436→  const uploads = svc.docUploads.map((label, i) => `
+   437→   437→    <div class="fg full">
+   438→   438→      <label>${esc(label)} — फोटो / PDF <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
+   439→   439→      <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
+   440→   440→      <small>JPG / PNG / PDF — 5 MB तक। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
+   441→   441→    </div>`).join('');
+   442→   442→
+   443→   443→  const extraFields = svc.extraFields.map(fieldHtml).join('');
+   444→   444→  const commons = commonFields.map(fieldHtml).join('');
+   445→   445→  const addr = addressFields.map(fieldHtml).join('');
+   446→   446→
+   447→   447→  const body = `
+   448→   448→<div class="wrap crumbs"><a href="/">होम</a> &rsaquo; <a href="/sevayen">सेवाएँ</a> &rsaquo; ${esc(svc.name)}</div>
+   449→   449→<div class="wrap">
+   450→   450→  <div class="svc-head">
+   451→   451→    <div class="ic" style="background:${svc.color}">${I[svc.icon]}</div>
+   452→   452→    <div>
+   453→   453→      <h1>${esc(svc.name)}</h1>
+   454→   454→      <div class="en">${esc(svc.nameEn)}</div>
+   455→   455→      <p>${esc(svc.desc)}</p>
+   456→   456→    </div>
+   457→   457→    <div class="fee-tag"><small>सेवा शुल्क</small><b>${esc(svc.fee)}</b><small>${esc(svc.feeNote || '')}</small></div>
+   458→   458→  </div>
+   459→   459→  ${svc.note ? `<div class="note">${esc(svc.note)}</div>` : ''}
+   460→   460→
+   461→   461→  <div class="cols">
+   462→   462→    <div class="panel">
+   463→   463→      <h2>${I.doc} ज़रूरी दस्तावेज़ की सूची</h2>
+   464→   464→      <ul class="dlist">${docList}</ul>
+   465→   465→      <p style="font-size:13px;color:var(--muted);margin-top:12px;">फोटो अच्छी रोशनी में, पूरा दस्तावेज़ दिखे ऐसे लें। कोई दस्तावेज़ अभी नहीं है तो फॉर्म भर दें — बाद में WhatsApp पर भेज सकते हैं।</p>
+   466→   466→    </div>
+   467→   467→
+   468→   468→    <div class="panel">
+   469→   469→      <h2>${I.rupee} आवेदन फॉर्म — Application Form</h2>
+   470→   470→      <form id="applyForm" action="/api/apply/${svc.slug}" method="POST" enctype="multipart/form-data">
+   471→   471→        <div class="form-grid">
+   472→   472→          <div class="fsec">व्यक्तिगत जानकारी — Personal Details</div>
+   473→   473→          ${commons}
+   474→   474→          <div class="fsec">पता — Address</div>
+   475→   475→          ${addr}
+   476→   476→          ${svc.extraFields.length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
+   477→   477→          ${extraFields}
+   478→   478→          <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents</div>
+   479→   479→          ${uploads}
+   480→   480→          <div class="fg full">
+   481→   481→            <label>अन्य दस्तावेज़ (एक साथ कई चुन सकते हैं)</label>
+   482→   482→            <input type="file" name="docExtra" multiple accept="image/*,.pdf" class="file-in">
+   483→   483→            <small>Optional — बाकी दस्तावेज़ यहाँ भेजें</small>
+   484→   484→          </div>
+   485→   485→          <div class="fg full">
+   486→   486→            <label>
+   487→   487→              <input type="checkbox" required style="width:auto;margin-right:8px;">
+   488→   488→              मैं पुष्टि करता/करती हूँ कि दी गई जानकारी सही है और यह जानकारी सिर्फ सरकारी फॉर्म भरने के लिए इस्तेमाल होगी।
+   489→   489→            </label>
+   490→   490→          </div>
+   491→   491→          <div class="fg full" style="margin-top:6px;">
+   492→   492→            <button type="submit" class="btn orange" style="width:100%; font-size:17px; padding:14px;">आवेदन जमा करें — Submit Application</button>
+   493→   493→          </div>
+   494→   494→        </div>
+   495→   495→      </form>
+   496→   496→    </div>
+   497→   497→  </div>
+   498→   498→</div>
+   499→   499→<script>
+   500→   500→document.getElementById('applyForm').addEventListener('submit', function(e){
+   501→   501→  var f = this;
+   502→   502→  var mob = f.querySelector('[name=mobile]');
+   503→   503→  if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
+   504→   504→  var ad = f.querySelector('[name=aadhaar]');
+   505→   505→  if(ad && !/^\\d{12}$/.test(ad.value.replace(/\\s/g,''))){ e.preventDefault(); alert('आधार नंबर 12 अंक का होना चाहिए।'); ad.focus(); return; }
+   506→   506→  var pin = f.querySelector('[name=pincode]');
+   507→   507→  if(pin && !/^\\d{6}$/.test(pin.value.trim())){ e.preventDefault(); alert('पिन कोड 6 अंक का होना चाहिए।'); pin.focus(); return; }
+   508→   508→  var btn = f.querySelector('button[type=submit]');
+   509→   509→  btn.disabled = true; btn.textContent = 'जमा हो रहा है... कृपया प्रतीक्षा करें';
+   510→   510→});
+   511→   511→</script>`;
+   512→   512→  return layout(svc.name + ' — फॉर्म भरें', body);
+   513→   513→}
+   514→   514→
+   515→   515→// ---------- status page ----------
+   516→   516→function statusPage(result, receiptQ) {
+   517→   517→  let card = `
+   518→   518→  <div class="status-card">
+   519→   519→    <h2 style="font-size:20px;color:var(--blue);text-align:center;margin-bottom:6px;">फॉर्म स्टेटस चेक करें</h2>
+   520→   520→    <p style="text-align:center;color:var(--muted);font-size:14px;margin-bottom:18px;">आवेदन जमा करते समय मिला <b>रसीद नंबर (Receipt No.)</b> डालें — जैसे HJS-2601-0001</p>
+   521→   521→    <form method="GET" action="/status" class="searchbox">
+   522→   522→      <input type="text" name="receipt" placeholder="HJS-XXXX-XXXX" value="${esc(receiptQ || '')}" required>
+   523→   523→      <button class="btn" type="submit">चेक करें</button>
+   524→   524→    </form>
+   525→   525→  </div>`;
+   526→   526→
+   527→   527→  if (receiptQ && !result) {
+   528→   528→    card += `<div class="status-card" style="margin-top:16px;"><div class="err" style="margin:0;">रसीद नंबर "<b>${esc(receiptQ)}</b>" से कोई आवेदन नहीं मिला। नंबर फिर से जाँच लें या WhatsApp पर संपर्क करें।</div></div>`;
+   529→   529→  }
+   530→   530→
+   531→   531→  if (result) {
+   532→   532→    const steps = [
+   533→   533→      ['pending', 'स्वीकार हुआ'],
+   534→   534→      ['processing', 'प्रक्रिया में'],
+   535→   535→      ['completed', 'पूर्ण हुआ'],
+   536→   536→    ];
+   537→   537→    const order = { pending: 0, processing: 1, completed: 2, cancelled: -1 };
+   538→   538→    const cur = order[result.status] ?? 0;
+   539→   539→    const cancelled = result.status === 'cancelled';
+   540→   540→    const timeline = cancelled
+   541→   541→      ? `<div class="err" style="margin:18px 0 0;">यह आवेदन रद्द (Cancel) किया गया है। कृपया संपर्क करें।</div>`
+   542→   542→      : `<div class="timeline">${steps.map(([key, label], i) => `<div class="tnode ${i <= cur ? 'done' : ''}">${label}</div>`).join('')}</div>`;
+   543→   543→
+   544→   544→    card += `
+   545→   545→  <div class="status-card" style="margin-top:16px;">
+   546→   546→    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+   547→   547→      <h2 style="font-size:18px;color:var(--blue);">${esc(result.serviceName)}</h2>
+   548→   548→      ${badge(result.status)}
+   549→   549→    </div>
+   550→   550→    <dl class="kv">
+   551→   551→      <dt>रसीद नंबर</dt><dd>${esc(result.receipt)}</dd>
+   552→   552→      <dt>आवेदक का नाम</dt><dd>${esc(result.fields.name)}</dd>
+   553→   553→      <dt>मोबाइल</dt><dd>${esc(result.fields.mobile)}</dd>
+   554→   554→      <dt>जमा तिथि</dt><dd>${new Date(result.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+   555→   555→      <dt>दस्तावेज़</dt><dd>${(result.docs || []).length} फाइल अपलोड हुई</dd>
+   556→   556→    </dl>
+   557→   557→    ${timeline}
+   558→   558→    <div class="no-print" style="text-align:center; margin-top:18px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+   559→   559→      <a class="btn sm out" href="/receipt/${encodeURIComponent(result.receipt)}">पूरी रसीद देखें</a>
+   560→   560→      <a class="btn sm wa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(`नमस्ते! मेरा आवेदन ${result.receipt} का स्टेटस जानना है (${result.serviceName}).`)}" target="_blank" rel="noopener">WhatsApp पर पूछें</a>
+   561→   561→    </div>
+   562→   562→  </div>`;
+   563→   563→  }
+   564→   564→
+   565→   565→  const body = `<section><div class="wrap">${card}</div></section>`;
+   566→   566→  return layout('स्टेटस चेक', body, 'status');
+   567→   567→}
+   568→   568→
+   569→   569→// ---------- receipt page ----------
+   570→   570→function receiptPage(sub) {
+   571→   571→  const svcFields = Object.entries(sub.fields)
+   572→   572→    .filter(([k]) => !['name', 'mobile'].includes(k))
+   573→   573→    .map(([k, v]) => (v ? `<div class="docline"><span>${esc(fieldLabel(k))}</span><b>${esc(v)}</b></div>` : ''))
+   574→   574→    .join('');
+   575→   575→
+   576→   576→  const docs = (sub.docs || []).map((d) => `<div class="docline"><span>${esc(d.label)}</span><span>${esc(d.original)} (${Math.round(d.size / 1024)} KB)</span></div>`).join('');
+   577→   577→
+   578→   578→  const waText = `नमस्ते! मैंने ${sub.serviceName} का आवेदन फॉर्म भरा है। रसीद नंबर: ${sub.receipt}. नाम: ${sub.fields.name}`;
+   579→   579→
+   580→   580→  const body = `
+   581→   581→<section><div class="wrap">
+   582→   582→  <div class="status-card">
+   583→   583→    <div class="big-receipt">
+   584→   584→      <small>आवेदन जमा हो गया — APPLICATION RECEIVED</small>
+   585→   585→      <b>${esc(sub.receipt)}</b>
+   586→   586→      <small>यह रसीद नंबर सुरक्षित रखें — स्टेटस चेक करने के काम आएगा</small>
+   587→   587→    </div>
+   588→   588→    <div style="text-align:center; margin-bottom:18px;">${badge(sub.status)}</div>
+   589→   589→    <dl class="kv" style="margin-bottom:14px;">
+   590→   590→      <dt>सेवा</dt><dd>${esc(sub.serviceName)}</dd>
+   591→   591→      <dt>आवेदक का नाम</dt><dd>${esc(sub.fields.name)}</dd>
+   592→   592→      <dt>मोबाइल</dt><dd>${esc(sub.fields.mobile)}</dd>
+   593→   593→      <dt>जमा तिथि</dt><dd>${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+   594→   594→    </dl>
+   595→   595→    ${svcFields ? `<h3 style="font-size:15px;margin-bottom:6px;">आवेदन की जानकारी</h3>${svcFields}` : ''}
+   596→   596→    <h3 style="font-size:15px;margin:16px 0 6px;">अपलोड किए गए दस्तावेज़</h3>
+   597→   597→    ${docs || '<div class="docline"><span>अभी कोई दस्तावेज़ अपलोड नहीं हुआ — बाद में WhatsApp पर भेजें</span></div>'}
+   598→   598→    <div style="background:#fefce8; border:1px solid #fde68a; border-radius:12px; padding:12px 14px; font-size:13.5px; margin-top:16px;">
+   599→   599→      <b>आगे क्या होगा?</b> हम आपका विवरण जाँचकर सरकारी पोर्टल पर आवेदन भर देंगे। अगर कोई दस्तावेज़ कम है तो हम ${esc(config.PHONE_DISPLAY)} पर संपर्क करेंगे। कोई सुधार करना हो तो WhatsApp पर रसीद नंबर भेजें।
+   600→   600→    </div>
+   601→   601→    <div class="no-print" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
+   602→   602→      <button class="btn" onclick="window.print()">${I.print} रसीद प्रिंट / सेव करें</button>
+   603→   603→      <a class="btn wa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">${I.chat} WhatsApp पर भेजें</a>
+   604→   604→      <a class="btn out" href="/status?receipt=${encodeURIComponent(sub.receipt)}">स्टेटस चेक करें</a>
+   605→   605→      <a class="btn out" href="/">होम पर जाएँ</a>
+   606→   606→    </div>
+   607→   607→  </div>
+   608→   608→</div></section>`;
+   609→   609→  return layout(`रसीद ${sub.receipt}`, body);
+   610→   610→}
+   611→   611→
+   612→   612→// labels for receipt fields (field name -> label)
+   613→   613→const LABELS = {};
+   614→   614→[...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
+   615→   615→function fieldLabel(k) {
+   616→   616→  return LABELS[k] || k
+   617→   617→    .replace(/_/g, ' ')
+   618→   618→    .replace(/\b\w/g, (c) => c.toUpperCase());
+   619→   619→}
+   620→   620→
+   621→   621→function errorPage(msg, backHref) {
+   622→   622→  const body = `<section><div class="wrap" style="max-width:600px;">
+   623→   623→    <div class="status-card" style="text-align:center;">
+   624→   624→      <h2 style="color:var(--red); margin-bottom:8px;">कुछ समस्या हुई</h2>
+   625→   625→      <p style="color:var(--muted); margin-bottom:18px;">${esc(msg)}</p>
+   626→   626→      <a class="btn" href="${backHref || '/'}">वापस जाएँ</a>
+   627→   627→    </div>
+   628→   628→  </div></section>`;
+   629→   629→  return layout('समस्या', body);
+   630→   630→}
+   631→   631→
+   632→   632→module.exports = {
+   633→   633→  esc, I, badge, STATUS, css,
+   634→   634→  homePage, servicesPage, serviceDetailPage, statusPage, receiptPage, errorPage,
+   635→   635→};
+   636→   636→
