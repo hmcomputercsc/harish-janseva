@@ -32,7 +32,7 @@ function newReceiptNo(db) {
   return `HJS-${yy}${mm}-${String(db.counter).padStart(4, '0')}`;
 }
 
-function createSubmission({ serviceSlug, serviceName, fields, docs }) {
+function createSubmission({ serviceSlug, serviceName, fields, docs, agent }) {
   const db = load();
   const receipt = newReceiptNo(db);
   const sub = {
@@ -42,7 +42,9 @@ function createSubmission({ serviceSlug, serviceName, fields, docs }) {
     serviceName,
     fields: fields || {},
     docs: docs || [],
-    status: 'pending',
+    // agent ne submit kiya -> pehle super admin ki approval chahiye
+    agent: agent ? { phone: agent.phone, name: agent.name || '' } : null,
+    status: agent ? 'approval_pending' : 'pending',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -61,11 +63,12 @@ function getById(id) {
   return db.submissions.find((s) => s.id === id) || null;
 }
 
-function listSubmissions({ service, status, q, limit = 200 } = {}) {
+function listSubmissions({ service, status, q, agent, limit = 200 } = {}) {
   const db = load();
   let list = db.submissions.slice().reverse(); // newest first
   if (service) list = list.filter((s) => s.serviceSlug === service);
   if (status) list = list.filter((s) => s.status === status);
+  if (agent) list = list.filter((s) => s.agent && s.agent.phone === agent);
   if (q) {
     const t = q.toLowerCase();
     list = list.filter(
@@ -88,6 +91,32 @@ function updateStatus(id, status) {
   return sub;
 }
 
+// super admin approve kare -> processing shuru ho jayegi
+function approveSubmission(id, approver) {
+  const db = load();
+  const sub = db.submissions.find((s) => s.id === id);
+  if (!sub) return null;
+  sub.status = 'pending';
+  sub.approvedBy = approver || 'admin';
+  sub.approvedAt = new Date().toISOString();
+  sub.updatedAt = new Date().toISOString();
+  save(db);
+  return sub;
+}
+
+// super admin reject kare -> agent ko wajah dikhegi
+function rejectSubmission(id, reason) {
+  const db = load();
+  const sub = db.submissions.find((s) => s.id === id);
+  if (!sub) return null;
+  sub.status = 'rejected';
+  sub.rejectedReason = (reason || '').toString().slice(0, 300);
+  sub.rejectedAt = new Date().toISOString();
+  sub.updatedAt = new Date().toISOString();
+  save(db);
+  return sub;
+}
+
 function deleteSubmission(id) {
   const db = load();
   const idx = db.submissions.findIndex((s) => s.id === id);
@@ -100,14 +129,21 @@ function deleteSubmission(id) {
   return true;
 }
 
-function stats() {
+function stats(agent) {
   const db = load();
-  const total = db.submissions.length;
-  const pending = db.submissions.filter((s) => s.status === 'pending').length;
-  const processing = db.submissions.filter((s) => s.status === 'processing').length;
-  const completed = db.submissions.filter((s) => s.status === 'completed').length;
-  const cancelled = db.submissions.filter((s) => s.status === 'cancelled').length;
-  return { total, pending, processing, completed, cancelled };
+  let list = db.submissions;
+  if (agent) list = list.filter((s) => s.agent && s.agent.phone === agent);
+  const total = list.length;
+  const bySt = (st) => list.filter((s) => s.status === st).length;
+  return {
+    total,
+    approval_pending: bySt('approval_pending'),
+    pending: bySt('pending'),
+    processing: bySt('processing'),
+    completed: bySt('completed'),
+    rejected: bySt('rejected'),
+    cancelled: bySt('cancelled'),
+  };
 }
 
 module.exports = {
@@ -117,6 +153,8 @@ module.exports = {
   getById,
   listSubmissions,
   updateStatus,
+  approveSubmission,
+  rejectSubmission,
   deleteSubmission,
   stats,
 };

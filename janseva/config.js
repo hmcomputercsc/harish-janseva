@@ -20,8 +20,12 @@ module.exports = {
   TIMING: 'सोमवार – रविवार, सुबह 9:00 – शाम 7:00',
   STATE_DEFAULT: 'उत्तर प्रदेश',
 
-  // ADMIN PANEL (yahan password badal sakte hain)
-  ADMIN_PASSWORD: 'harish@123',
+  // LOGIN ACCOUNTS (username = mobile number, password)
+  // admin = sab kuch dekh sakta hai (approve/reject/CSV), agent = sirf apna kaam
+  USERS: {
+    '7835908508': { password: '251306121', role: 'admin', name: 'हर्षिश — सुपर एडमिन' },
+    '9643657574': { password: '4545',      role: 'agent', name: 'एजेंट — 9643657574' },
+  },
   ADMIN_SECRET: 'hjs-9f4c2e71a8b35d06-secret',
 
   PORT: 3000,

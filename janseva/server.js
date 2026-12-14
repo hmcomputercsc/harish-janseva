@@ -1,5 +1,6 @@
 // ============================================================
 //  HARSHISH JAN SEVA — Server
+//  Roles: admin (super admin — sab data, approval) | agent (sirf apna kaam)
 // ============================================================
 const express = require('express');
 const multer = require('multer');
@@ -26,39 +27,86 @@ const storage = multer.diskStorage({
 });
 const upload = multer({
   storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 12 },
+  limits: { fileSize: 5 * 1024 * 1024, files: 14 },
   fileFilter: (req, file, cb) => {
     if (/^\.(jpe?g|png|webp|pdf|heic)$/i.test(path.extname(file.originalname))) cb(null, true);
     else cb(new Error('सिर्फ फोटो (JPG/PNG) या PDF फाइल अपलोड करें।'));
   },
 });
-const docFields = ['doc0', 'doc1', 'doc2'].map((n) => ({ name: n, maxCount: 1 })).concat([{ name: 'docExtra', maxCount: 6 }]);
+// har service ke docUploads ke hisaab se doc0..docN fields (max 4 abhi)
+const MAX_UPLOADS = Math.max(3, ...services.map((s) => s.docUploads.length));
+const docFields = Array.from({ length: MAX_UPLOADS }, (_, i) => ({ name: 'doc' + i, maxCount: 1 }))
+  .concat([{ name: 'docExtra', maxCount: 8 }]);
 
-// ---------- admin session ----------
-function makeToken() {
-  const exp = Date.now() + 7 * 24 * 3600 * 1000;
-  const data = 'admin.' + exp;
+// ---------- login session (admin + agent) ----------
+const COOKIE = 'hjs_session';
+const WEEK = 7 * 24 * 3600 * 1000;
+
+function makeToken(user, role) {
+  const exp = Date.now() + WEEK;
+  const data = `${user}.${role}.${exp}`;
   const sig = crypto.createHmac('sha256', config.ADMIN_SECRET).update(data).digest('hex');
-  return exp + '.' + sig;
+  return `${data}.${sig}`;
 }
-function tokenValid(t) {
-  if (!t) return false;
-  const parts = String(t).split('.');
-  if (parts.length !== 2) return false;
-  const [exp, sig] = parts;
-  if (!/^\d+$/.test(exp) || Date.now() > Number(exp)) return false;
-  const expect = crypto.createHmac('sha256', config.ADMIN_SECRET).update('admin.' + exp).digest('hex');
-  return sig === expect;
-}
-function isAdmin(req) {
+
+function getSession(req) {
   const cookie = req.headers.cookie || '';
-  const m = cookie.split(/;\s*/).find((c) => c.startsWith('hjs_admin='));
-  return tokenValid(m ? decodeURIComponent(m.slice(10)) : '');
+  const m = cookie.split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
+  if (!m) return null;
+  const t = decodeURIComponent(m.slice(COOKIE.length + 1));
+  const parts = t.split('.');
+  if (parts.length !== 4) return null;
+  const [user, role, exp, sig] = parts;
+  if (!/^\d+$/.test(exp) || Date.now() > Number(exp)) return null;
+  if (!['admin', 'agent'].includes(role)) return null;
+  const expect = crypto.createHmac('sha256', config.ADMIN_SECRET).update(`${user}.${role}.${exp}`).digest('hex');
+  if (sig !== expect) return null;
+  const u = config.USERS[user];
+  if (!u || u.role !== role) return null;
+  return { user, role, name: u.name };
 }
+
 function requireAdmin(req, res, next) {
-  if (isAdmin(req)) return next();
-  res.redirect('/admin');
+  const s = getSession(req);
+  if (s && s.role === 'admin') return next();
+  return res.redirect('/login');
 }
+function requireAgent(req, res, next) {
+  const s = getSession(req);
+  if (s && s.role === 'agent') return next();
+  if (s) return res.redirect('/admin'); // admin ko agent panel nahi
+  return res.redirect('/login');
+}
+function requireLogin(req, res, next) {
+  if (getSession(req)) return next();
+  return res.redirect('/login');
+}
+function setSessionCookie(res, token) {
+  res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${WEEK / 1000}`);
+}
+
+// ---------- login routes ----------
+app.get('/login', (req, res) => {
+  const s = getSession(req);
+  if (s) return res.redirect(s.role === 'admin' ? '/admin' : '/agent');
+  res.send(adminViews.loginPage());
+});
+
+app.post('/login', (req, res) => {
+  const username = (req.body.username || '').toString().trim();
+  const password = (req.body.password || '').toString();
+  const u = config.USERS[username];
+  if (u && u.password === password) {
+    setSessionCookie(res, makeToken(username, u.role));
+    return res.redirect(u.role === 'admin' ? '/admin' : '/agent');
+  }
+  res.send(adminViews.loginPage('गलत username या password! फिर से try करें।'));
+});
+
+app.get('/logout', (req, res) => {
+  res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
+  res.redirect('/');
+});
 
 // ---------- customer pages ----------
 app.get('/', (req, res) => res.send(views.homePage(services)));
@@ -82,6 +130,14 @@ app.get('/receipt/:receipt', (req, res) => {
   res.send(views.receiptPage(sub));
 });
 
+// downloadable govt forms (public)
+app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
+  const f = path.join(__dirname, 'forms', 'selfdeclaration-hindi.pdf');
+  if (!fs.existsSync(f)) return res.status(404).send('Form not found');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.download(f, 'swayam-ghoshna-patra.pdf');
+});
+
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
 // ---------- apply (multipart) ----------
@@ -100,6 +156,10 @@ app.post('/api/apply/:slug', (req, res) => {
     const fields = {};
     fieldDefs.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
     svc.extraFields.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
+    // आय/जाति/मूल निवास: वयस्क vs नाबालिग (पिता आवेदक)
+    if (svc.applicantType) {
+      fields.applicant_type = (req.body.applicant_type || 'adult') === 'minor' ? 'नाबालिग (पिता आवेदक)' : 'वयस्क (स्वयं)';
+    }
 
     // validation
     const problems = [];
@@ -116,36 +176,42 @@ app.post('/api/apply/:slug', (req, res) => {
 
     // collect docs
     const docs = [];
-    ['doc0', 'doc1', 'doc2'].forEach((fn, i) => {
-      (req.files && req.files[fn] ? req.files[fn] : []).forEach((f) => {
-        docs.push({ label: svc.docUploads[i] || ('दस्तावेज़ ' + (i + 1)), filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
+    svc.docUploads.forEach((label, i) => {
+      (req.files && req.files['doc' + i] ? req.files['doc' + i] : []).forEach((f) => {
+        docs.push({ label, filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
       });
     });
     (req.files && req.files.docExtra ? req.files.docExtra : []).forEach((f) => {
       docs.push({ label: 'अन्य दस्तावेज़', filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
     });
 
+    // agent login ho kar bhej raha hai -> pehle super admin ki approval lagegi
+    const session = getSession(req);
+    const agent = session && session.role === 'agent'
+      ? { phone: session.user, name: session.name }
+      : null;
+
     const sub = db.createSubmission({
       serviceSlug: svc.slug,
       serviceName: svc.name,
       fields,
       docs,
+      agent,
     });
     res.redirect(303, '/receipt/' + encodeURIComponent(sub.receipt));
   });
 });
 
-// ---------- uploads (admin only) ----------
-app.get('/uploads/:name', requireAdmin, (req, res) => {
+// ---------- uploads (logged-in: admin ya agent) ----------
+app.get('/uploads/:name', requireLogin, (req, res) => {
   const name = path.basename(req.params.name);
   const file = path.join(db.UPLOAD_DIR, name);
   if (!fs.existsSync(file)) return res.status(404).send('File not found');
   res.sendFile(file);
 });
 
-// ---------- admin ----------
-app.get('/admin', (req, res) => {
-  if (!isAdmin(req)) return res.send(adminViews.adminLoginPage());
+// ---------- SUPER ADMIN panel ----------
+app.get('/admin', requireAdmin, (req, res) => {
   const st = db.stats();
   const filters = {
     service: (req.query.service || '').toString(),
@@ -156,23 +222,20 @@ app.get('/admin', (req, res) => {
   res.send(adminViews.adminDashboard({ st, subs, filters }));
 });
 
-app.post('/admin/login', (req, res) => {
-  const pass = (req.body.password || '').toString();
-  if (pass === config.ADMIN_PASSWORD) {
-    res.setHeader('Set-Cookie', 'hjs_admin=' + encodeURIComponent(makeToken()) + '; Path=/; HttpOnly; Max-Age=' + 7 * 24 * 3600);
-    return res.redirect('/admin');
-  }
-  res.send(adminViews.adminLoginPage('गलत password! फिर से try करें।'));
+app.post('/admin/approve/:id', requireAdmin, (req, res) => {
+  const session = getSession(req);
+  db.approveSubmission(req.params.id, session ? session.user : 'admin');
+  res.redirect('/admin');
 });
 
-app.post('/admin/logout', (req, res) => {
-  res.setHeader('Set-Cookie', 'hjs_admin=; Path=/; HttpOnly; Max-Age=0');
+app.post('/admin/reject/:id', requireAdmin, (req, res) => {
+  db.rejectSubmission(req.params.id, (req.body.reason || '').toString());
   res.redirect('/admin');
 });
 
 app.post('/admin/status/:id', requireAdmin, (req, res) => {
   const st = (req.body.status || '').toString();
-  if (['pending', 'processing', 'completed', 'cancelled'].includes(st)) {
+  if (['pending', 'processing', 'completed', 'rejected', 'cancelled'].includes(st)) {
     db.updateStatus(req.params.id, st);
   }
   if (req.body.back === 'detail') return res.redirect('/admin/detail/' + req.params.id);
@@ -196,8 +259,10 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
   const addF = (n) => { if (!allFieldNames.includes(n)) allFieldNames.push(n); };
   [...commonFields, ...addressFields].forEach((f) => addF(f.name));
   services.forEach((s) => s.extraFields.forEach((f) => addF(f.name)));
+  if (!allFieldNames.includes('applicant_type')) allFieldNames.push('applicant_type');
 
-  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Fees'].concat(allFieldNames.map(fieldLabelSafe)).concat(['Documents']);
+  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Submitted By', 'Agent', 'Fees']
+    .concat(allFieldNames.map(fieldLabelSafe)).concat(['Documents']);
   const rows = subs.map((s) => {
     const svc = services.find((x) => x.slug === s.serviceSlug);
     return [
@@ -205,6 +270,8 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
       new Date(s.createdAt).toLocaleString('hi-IN'),
       s.serviceName,
       s.status,
+      s.agent ? 'एजेंट' : 'Customer/स्वयं',
+      s.agent ? s.agent.phone : '',
       svc ? svc.fee : '',
     ].concat(allFieldNames.map((n) => s.fields[n] || '')).concat([(s.docs || []).map((d) => d.label).join(' | ')]);
   });
@@ -218,12 +285,36 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
 function fieldLabelSafe(k) {
   const all = [...commonFields, ...addressFields].find((f) => f.name === k);
   if (all) return all.label;
+  if (k === 'applicant_type') return 'आवेदन प्रकार (वयस्क/नाबालिग)';
   for (const s of services) {
     const f = s.extraFields.find((x) => x.name === k);
     if (f) return f.label;
   }
   return k;
 }
+
+// ---------- AGENT panel (sirf apna kaam) ----------
+app.get('/agent', requireAgent, (req, res) => {
+  const session = getSession(req);
+  const st = db.stats(session.user);
+  const filters = {
+    service: (req.query.service || '').toString(),
+    status: (req.query.status || '').toString(),
+    q: (req.query.q || '').toString().trim(),
+  };
+  const subs = db.listSubmissions({ ...filters, agent: session.user });
+  res.send(adminViews.agentDashboard({ st, subs, filters, agentName: session.name, agentPhone: session.user }));
+});
+
+app.get('/agent/detail/:id', requireAgent, (req, res) => {
+  const session = getSession(req);
+  const sub = db.getById(req.params.id);
+  if (!sub) return res.status(404).send(views.errorPage('आवेदन नहीं मिला।', '/agent'));
+  if (!sub.agent || sub.agent.phone !== session.user) {
+    return res.status(403).send(views.errorPage('यह आवेदन आपका नहीं है — सिर्फ अपने जमा किए आवेदन देख सकते हैं।', '/agent'));
+  }
+  res.send(adminViews.agentDetailPage(sub));
+});
 
 // ---------- errors ----------
 app.use((req, res) => res.status(404).send(views.errorPage('यह पेज नहीं मिला।', '/')));

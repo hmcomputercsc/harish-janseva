@@ -28,9 +28,11 @@ const I = {
 };
 
 const STATUS = {
+  approval_pending: { label: 'स्वीकृति हेतु लंबित', cls: 'st-approval' },
   pending:   { label: 'स्वीकार हुआ — Pending', cls: 'st-pending' },
   processing:{ label: 'प्रक्रिया में — Processing', cls: 'st-processing' },
   completed: { label: 'पूर्ण हुआ — Completed', cls: 'st-completed' },
+  rejected:  { label: 'अस्वीकृत — Rejected', cls: 'st-cancelled' },
   cancelled: { label: 'रद्द — Cancelled', cls: 'st-cancelled' },
 };
 function badge(st) {
@@ -183,6 +185,7 @@ section{padding:48px 0;}
 .kv{display:grid; grid-template-columns:170px 1fr; gap:6px 14px; font-size:14.5px;}
 .kv dt{color:var(--muted);} .kv dd{font-weight:600;}
 .badge{display:inline-block; padding:5px 13px; border-radius:99px; font-size:12.5px; font-weight:700;}
+.st-approval{background:#e0e7ff; color:#4338ca;}
 .st-pending{background:#fef3c7; color:#92400e;}
 .st-processing{background:#dbeafe; color:#1e40af;}
 .st-completed{background:#dcfce7; color:#166534;}
@@ -308,7 +311,7 @@ ${bodyHtml}
     </div>
     <div class="copy">
       <span>© ${new Date().getFullYear()} ${esc(config.BRAND.en)} — सभी अधिकार सुरक्षित</span>
-      <a href="/admin" style="color:#64748b;">Admin Login</a>
+      <a href="/login" style="color:#64748b;">एजेंट / एडमिन लॉगिन</a>
     </div>
   </div>
 </footer>
@@ -443,6 +446,22 @@ function serviceDetailPage(svc) {
       <small>JPG / PNG / PDF — 5 MB तक। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
     </div>`).join('');
 
+  const dlForms = (svc.downloadForms || []).map((f) =>
+    `<a class="doc-link" href="${f.href}" download>${I.doc} ${esc(f.label)} — PDF डाउनलोड करें</a>`).join('');
+
+  // आय/जाति/मूल निवास: नाबालिग = पिता आवेदक, वयस्क = स्वयं
+  const applicantBlock = svc.applicantType ? `
+          <div class="fg full" style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:12px 14px;">
+            <label style="margin-bottom:8px;">आवेदन किसके लिए है? <i> *</i></label>
+            <div style="display:flex; gap:20px; flex-wrap:wrap; font-size:15px; font-weight:600;">
+              <label style="display:flex; align-items:center; gap:7px; margin:0;"><input type="radio" name="applicant_type" value="adult" checked style="width:auto;"> वयस्क — अपने लिए (18+)</label>
+              <label style="display:flex; align-items:center; gap:7px; margin:0;"><input type="radio" name="applicant_type" value="minor" style="width:auto;"> नाबालिग के लिए (पिता आवेदक)</label>
+            </div>
+            <small id="minorNote" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:8px 10px; border-radius:9px; margin-top:8px; font-size:12.5px;">
+              <b>नाबालिग (18 वर्ष से कम):</b> पिता/अभिभावक ही आवेदक होते हैं — नीचे पिता का आधार नंबर और मोबाइल भरें। नाम में नाबालिग का नाम लिखें — प्रमाण पत्र नाबालिग के नाम पर बनेगा।
+            </small>
+          </div>` : '';
+
   const extraFields = svc.extraFields.map(fieldHtml).join('');
   const commons = commonFields.map(fieldHtml).join('');
   const addr = addressFields.map(fieldHtml).join('');
@@ -465,6 +484,7 @@ function serviceDetailPage(svc) {
     <div class="panel">
       <h2>${I.doc} ज़रूरी दस्तावेज़ की सूची</h2>
       <ul class="dlist">${docList}</ul>
+      ${dlForms ? `<div style="margin-top:12px;">${dlForms}</div>` : ''}
       <p style="font-size:13px;color:var(--muted);margin-top:12px;">फोटो अच्छी रोशनी में, पूरा दस्तावेज़ दिखे ऐसे लें। कोई दस्तावेज़ अभी नहीं है तो फॉर्म भर दें — बाद में WhatsApp पर भेज सकते हैं।</p>
     </div>
 
@@ -473,6 +493,7 @@ function serviceDetailPage(svc) {
       <form id="applyForm" action="/api/apply/${svc.slug}" method="POST" enctype="multipart/form-data">
         <div class="form-grid">
           <div class="fsec">व्यक्तिगत जानकारी — Personal Details</div>
+          ${applicantBlock}
           ${commons}
           <div class="fsec">पता — Address</div>
           ${addr}
@@ -500,7 +521,30 @@ function serviceDetailPage(svc) {
   </div>
 </div>
 <script>
-document.getElementById('applyForm').addEventListener('submit', function(e){
+(function(){
+  var f = document.getElementById('applyForm');
+  if(!f) return;
+  // नाबालिग/वयस्क label switch
+  var radios = f.querySelectorAll('[name=applicant_type]');
+  if(radios.length){
+    var L = {
+      adult: { name:'आवेदक का नाम (Full Name)', father:'पिता / पति का नाम', dob:'जन्म तिथि (Date of Birth)', aadhaar:'आधार नंबर (Aadhaar No.)' },
+      minor: { name:'नाबालिग का नाम (बच्चे का नाम)', father:'पिता / अभिभावक का नाम — आवेदक', dob:'नाबालिग की जन्म तिथि', aadhaar:'पिता / अभिभावक का आधार नंबर' }
+    };
+    function setMode(m){
+      ['name','father','dob','aadhaar'].forEach(function(nm){
+        var inp = f.querySelector('[name='+nm+']');
+        if(!inp) return;
+        var wrap = inp.closest('.fg');
+        var lab = wrap ? wrap.querySelector('label') : null;
+        if(lab) lab.innerHTML = L[m][nm] + ' <i>*</i>';
+      });
+      var note = document.getElementById('minorNote');
+      if(note) note.style.display = (m === 'minor') ? 'block' : 'none';
+    }
+    radios.forEach(function(r){ r.addEventListener('change', function(){ setMode(r.value); }); });
+  }
+  f.addEventListener('submit', function(e){
   var f = this;
   var mob = f.querySelector('[name=mobile]');
   if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
@@ -510,7 +554,8 @@ document.getElementById('applyForm').addEventListener('submit', function(e){
   if(pin && !/^\\d{6}$/.test(pin.value.trim())){ e.preventDefault(); alert('पिन कोड 6 अंक का होना चाहिए।'); pin.focus(); return; }
   var btn = f.querySelector('button[type=submit]');
   btn.disabled = true; btn.textContent = 'जमा हो रहा है... कृपया प्रतीक्षा करें';
-});
+  });
+})();
 </script>`;
   return layout(svc.name + ' — फॉर्म भरें', body);
 }
@@ -537,12 +582,22 @@ function statusPage(result, receiptQ) {
       ['processing', 'प्रक्रिया में'],
       ['completed', 'पूर्ण हुआ'],
     ];
-    const order = { pending: 0, processing: 1, completed: 2, cancelled: -1 };
+    const order = { pending: 0, processing: 1, completed: 2, cancelled: -1, rejected: -1, approval_pending: -0.5 };
     const cur = order[result.status] ?? 0;
     const cancelled = result.status === 'cancelled';
+    const isApproval = result.status === 'approval_pending';
+    const isRejected = result.status === 'rejected';
+    let special = '';
+    if (isApproval) {
+      special = `<div class="ok" style="margin:18px 0 0;">आपका आवेदन मिल गया है और <b>स्वीकृति (Approval)</b> के लिए भेजा गया है। स्वीकृति होते ही प्रक्रिया शुरू हो जाएगी।</div>`;
+    } else if (isRejected) {
+      special = `<div class="err" style="margin:18px 0 0;"><b>यह आवेदन अस्वीकृत (Reject) किया गया है।</b>${result.rejectedReason ? `<br>कारण: ${esc(result.rejectedReason)}` : ''}<br>सुधार करके दोबारा आवेदन करें या WhatsApp पर संपर्क करें।</div>`;
+    }
     const timeline = cancelled
       ? `<div class="err" style="margin:18px 0 0;">यह आवेदन रद्द (Cancel) किया गया है। कृपया संपर्क करें।</div>`
-      : `<div class="timeline">${steps.map(([key, label], i) => `<div class="tnode ${i <= cur ? 'done' : ''}">${label}</div>`).join('')}</div>`;
+      : (isApproval || isRejected)
+        ? special
+        : `<div class="timeline">${steps.map(([key, label], i) => `<div class="tnode ${i <= cur ? 'done' : ''}">${label}</div>`).join('')}</div>${isApproval ? '' : ''}`;
 
     card += `
   <div class="status-card" style="margin-top:16px;">
@@ -589,6 +644,7 @@ function receiptPage(sub) {
       <small>यह रसीद नंबर सुरक्षित रखें — स्टेटस चेक करने के काम आएगा</small>
     </div>
     <div style="text-align:center; margin-bottom:18px;">${badge(sub.status)}</div>
+    ${sub.agent ? `<div class="docline" style="background:#eff6ff;border-radius:9px;padding:8px 12px;margin-bottom:10px;"><span>एजेंट द्वारा जमा — स्वीकृति हेतु भेजा गया</span><b>${esc(sub.agent.name || '')} (${esc(sub.agent.phone)})</b></div>` : ''}
     <dl class="kv" style="margin-bottom:14px;">
       <dt>सेवा</dt><dd>${esc(sub.serviceName)}</dd>
       <dt>आवेदक का नाम</dt><dd>${esc(sub.fields.name)}</dd>
@@ -603,6 +659,7 @@ function receiptPage(sub) {
     </div>
     <div class="no-print" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
       <button class="btn" onclick="window.print()">${I.print} रसीद प्रिंट / सेव करें</button>
+      ${sub.agent ? `<a class="btn orange" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(`स्वीकृति हेतु नया आवेदन — ${sub.receipt} | ${sub.serviceName} | ${sub.fields.name} (${sub.fields.mobile}) | एजेंट: ${sub.agent.phone}`)}" target="_blank" rel="noopener">${I.chat} एडमिन को WhatsApp करें (Approval हेतु)</a>` : ''}
       <a class="btn wa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">${I.chat} WhatsApp पर भेजें</a>
       <a class="btn out" href="/status?receipt=${encodeURIComponent(sub.receipt)}">स्टेटस चेक करें</a>
       <a class="btn out" href="/">होम पर जाएँ</a>
@@ -615,6 +672,7 @@ function receiptPage(sub) {
 // labels for receipt fields (field name -> label)
 const LABELS = {};
 [...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
+LABELS.applicant_type = 'आवेदन प्रकार';
 function fieldLabel(k) {
   return LABELS[k] || k
     .replace(/_/g, ' ')

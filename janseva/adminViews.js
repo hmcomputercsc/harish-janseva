@@ -1,5 +1,7 @@
 // ============================================================
-//  Admin panel pages (owner ke liye)
+//  Admin + Agent panel pages
+//  - Super admin: sab data, approval/reject, CSV, delete
+//  - Agent: sirf apne submit kiye kaam
 // ============================================================
 const { esc, I, badge, STATUS } = require('./views');
 const config = require('./config');
@@ -10,15 +12,20 @@ services.forEach((s) => (svcBySlug[s.slug] = s));
 
 const LABELS = {};
 [...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
+LABELS.applicant_type = 'आवेदन प्रकार';
 function fieldLabel(k) {
   return LABELS[k] || k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 const adminCss = `
-${'' /* reuses main css from layout below */}
 .admin-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:10px;}
 .admin-head h1{font-size:24px; color:var(--blue);}
 .admin-head .acts{display:flex; gap:8px; flex-wrap:wrap;}
+.approve-box{background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:14px; padding:16px; margin-top:14px;}
+.approve-box h2{color:#166534 !important;}
+.reject-row{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+.reject-row input{flex:1; min-width:200px; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
+.agent-tag{display:inline-block; background:#eff6ff; color:var(--blue2); font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:99px;}
 `;
 
 function shell(title, body) {
@@ -27,7 +34,7 @@ function shell(title, body) {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${esc(title)} | Admin — ${config.BRAND.en}</title>
+<title>${esc(title)} | ${config.BRAND.en}</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>${baseCss()}</style>
 <style>${adminCss}</style>
@@ -38,44 +45,63 @@ ${body}
 </html>`;
 }
 
-// ---------- login ----------
-function adminLoginPage(error) {
+// ---------- login (admin + agent dono yahin se) ----------
+function loginPage(error) {
   const body = `
 <div class="login-box">
-  <h1>Admin Login</h1>
-  <p>${esc(config.BRAND.hi)} — customers ke saare आवेदन yahan dikhte hain.</p>
+  <h1>लॉगिन — Login</h1>
+  <p>${esc(config.BRAND.hi)} — <b>एडमिन</b> और <b>एजेंट</b> दोनों यहीं से लॉगिन करें। Username = मोबाइल नंबर।</p>
   ${error ? `<div class="err">${esc(error)}</div>` : ''}
-  <form method="POST" action="/admin/login">
+  <form method="POST" action="/login">
     <div class="fg">
-      <label>Admin Password</label>
-      <input type="password" name="password" placeholder="Password daalein" required autofocus>
+      <label>Username (मोबाइल नंबर) <i>*</i></label>
+      <input type="text" name="username" placeholder="जैसे: 7835908508" required autofocus>
+    </div>
+    <div class="fg" style="margin-top:10px;">
+      <label>Password <i>*</i></label>
+      <input type="password" name="password" placeholder="Password daalein" required>
     </div>
     <button class="btn" type="submit" style="width:100%; margin-top:14px;">Login करें</button>
   </form>
   <p style="margin-top:14px; text-align:center;"><a href="/">← Website par wapas jayein</a></p>
-</div>
-<style>${baseCss()}</style>`;
-  return shell('Admin Login', body);
+</div>`;
+  return shell('Login', body);
 }
 
-// ---------- dashboard ----------
-function adminDashboard({ st, subs, filters, svcCount }) {
+// ---------- status filter options ----------
+const FILTER_STATUSES = ['approval_pending', 'pending', 'processing', 'completed', 'rejected', 'cancelled'];
+
+// ---------- agent waala row (admin table me) ----------
+function agentTag(sub) {
+  return sub.agent
+    ? `<span class="agent-tag">${I.chat} एजेंट: ${esc(sub.agent.phone)}</span>`
+    : `<span style="color:var(--muted);font-size:12px;">सीधे (customer)</span>`;
+}
+
+// ---------- SUPER ADMIN dashboard ----------
+function adminDashboard({ st, subs, filters }) {
   const rows = subs.map((s) => {
     const svc = svcBySlug[s.serviceSlug];
+    const approveBtn = s.status === 'approval_pending'
+      ? `<form method="POST" action="/admin/approve/${s.id}" style="display:inline;">
+           <button class="btn sm" style="background:var(--green)" type="submit">✓ Approve</button>
+         </form> `
+      : '';
     return `<tr>
       <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
       <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
-      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small></td>
+      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small>${s.fields.applicant_type === 'नाबालिग (पिता आवेदक)' ? '<br><small style="color:#b45309;font-weight:600">नाबालिग आवेदन</small>' : ''}</td>
+      <td>${agentTag(s)}</td>
       <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
       <td>${badge(s.status)}</td>
       <td>${(s.docs || []).length} फाइल</td>
       <td style="white-space:nowrap;">
-        <a class="btn sm out" href="/admin/detail/${s.id}">देखें</a>
+        ${approveBtn}<a class="btn sm out" href="/admin/detail/${s.id}">देखें</a>
       </td>
     </tr>`;
   }).join('');
 
-  const statusOptions = ['', 'pending', 'processing', 'completed', 'cancelled'].map((v) =>
+  const statusOptions = ['', ...FILTER_STATUSES].map((v) =>
     `<option value="${v}" ${filters.status === v ? 'selected' : ''}>${v ? STATUS[v].label : 'सभी Status'}</option>`).join('');
   const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
     services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
@@ -85,22 +111,23 @@ function adminDashboard({ st, subs, filters, svcCount }) {
 <div class="adm-wrap">
   <div class="admin-head">
     <div>
-      <h1>${esc(config.BRAND.hi)} — Admin Panel</h1>
-      <small style="color:var(--muted)">Customers ke saare आवेदन yahan hain. Status change karne ke liye "देखें" par click karein.</small>
+      <h1>${esc(config.BRAND.hi)} — सुपर एडमिन पैनल</h1>
+      <small style="color:var(--muted)">सभी आवेदन (customer + agent) यहाँ हैं। एजेंट के भेजे आवेदन Approve/Reject करें — "देखें" पर क्लिक करें।</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/" target="_blank">Website dekhein</a>
       <a class="btn sm out" href="/admin/export.csv">Excel (CSV) Download</a>
-      <a class="btn sm danger" href="#" onclick="if(confirm('Logout karein?')){document.getElementById('lf').submit()}return false;">Logout</a>
-      <form id="lf" method="POST" action="/admin/logout" style="display:none"></form>
+      <a class="btn sm danger" href="/logout">Logout</a>
     </div>
   </div>
 
   <div class="stat-grid">
     <div class="stat blue"><b>${st.total}</b><span>कुल आवेदन</span></div>
+    <div class="stat blue"><b>${st.approval_pending}</b><span>स्वीकृति हेतु (एजेंट)</span></div>
     <div class="stat amber"><b>${st.pending}</b><span>नए (Pending)</span></div>
     <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
     <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
+    <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
     <div class="stat red"><b>${st.cancelled}</b><span>रद्द</span></div>
   </div>
 
@@ -114,29 +141,132 @@ function adminDashboard({ st, subs, filters, svcCount }) {
 
   <div class="table-scroll">
   <table class="tbl">
-    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>Docs</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
+    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>किसने भेजा</th><th>बात करें</th><th>Status</th><th>Docs</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer या एजेंट फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
   </table>
   </div>
 </div>`;
-  return shell('Admin — Dashboard', body);
+  return shell('सुपर एडमिन — Dashboard', body);
 }
 
-// ---------- detail ----------
-function adminDetailPage(sub) {
-  const svc = svcBySlug[sub.serviceSlug];
-  const docs = (sub.docs || []).map((d) =>
+// ---------- AGENT dashboard (sirf apna kaam) ----------
+function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
+  const rows = subs.map((s) => {
+    const svc = svcBySlug[s.serviceSlug];
+    return `<tr>
+      <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
+      <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
+      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small></td>
+      <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
+      <td>${badge(s.status)}${s.status === 'rejected' && s.rejectedReason ? `<br><small style="color:#b91c1c">कारण: ${esc(s.rejectedReason)}</small>` : ''}</td>
+      <td>${(s.docs || []).length} फाइल</td>
+      <td><a class="btn sm out" href="/agent/detail/${s.id}">देखें</a></td>
+    </tr>`;
+  }).join('');
+
+  const statusOptions = ['', ...FILTER_STATUSES].map((v) =>
+    `<option value="${v}" ${filters.status === v ? 'selected' : ''}>${v ? STATUS[v].label : 'सभी Status'}</option>`).join('');
+  const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
+    services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
+  ).join('');
+
+  const body = `
+<div class="adm-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>एजेंट पैनल — ${esc(agentName)}</h1>
+      <small style="color:var(--muted)">आपके द्वारा जमा किए गए आवेदन। Submit के बाद हर आवेदन <b>स्वीकृति हेतु</b> एडमिन (${esc(config.PHONE_DISPLAY)}) के पास जाता है — Approve होने पर प्रक्रिया शुरू होगी।</small>
+    </div>
+    <div class="acts">
+      <a class="btn sm out" href="/" target="_blank">नया फॉर्म भरें (Website)</a>
+      <a class="btn sm danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  <div class="stat-grid">
+    <div class="stat blue"><b>${st.total}</b><span>मेरे कुल आवेदन</span></div>
+    <div class="stat blue"><b>${st.approval_pending}</b><span>स्वीकृति हेतु लंबित</span></div>
+    <div class="stat amber"><b>${st.pending}</b><span>स्वीकार हुए</span></div>
+    <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
+    <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
+    <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
+  </div>
+
+  <form method="GET" action="/agent" class="filters">
+    <select name="service">${svcOptions}</select>
+    <select name="status">${statusOptions}</select>
+    <input type="text" name="q" placeholder="नाम / मोबाइल / रसीद नंबर खोजें" value="${esc(filters.q || '')}">
+    <button class="btn sm" type="submit">खोजें</button>
+    <a class="btn sm out" href="/agent">साफ़ करें</a>
+  </form>
+
+  <div class="table-scroll">
+  <table class="tbl">
+    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>Docs</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
+  </table>
+  </div>
+</div>`;
+  return shell('एजेंट पैनल', body);
+}
+
+// ---------- shared detail body ----------
+function detailFields(sub) {
+  return Object.entries(sub.fields).map(([k, v]) =>
+    `<div class="docline"><span>${esc(fieldLabel(k))}</span><b>${esc(v || '—')}</b></div>`).join('');
+}
+
+function detailDocs(sub) {
+  return (sub.docs || []).map((d) =>
     `<a class="doc-link" href="/uploads/${d.filename}" target="_blank">${I.doc} ${esc(d.label)} — देखें (${Math.round(d.size / 1024)} KB)</a>`
   ).join('') || '<span style="color:var(--muted); font-size:14px;">कोई दस्तावेज़ अपलोड नहीं — WhatsApp पर माँग लें</span>';
+}
 
-  const fields = Object.entries(sub.fields).map(([k, v]) =>
-    `<div class="docline"><span>${esc(fieldLabel(k))}</span><b>${esc(v || '—')}</b></div>`).join('');
+function detailHeadStats(sub) {
+  const svc = svcBySlug[sub.serviceSlug];
+  const stColor = sub.status === 'completed' ? 'green' : (sub.status === 'cancelled' || sub.status === 'rejected') ? 'red' : 'amber';
+  return `
+  <div class="stat-grid">
+    <div class="stat blue"><b style="font-size:20px">${esc(sub.receipt)}</b><span>रसीद नंबर</span></div>
+    <div class="stat ${stColor}"><b style="font-size:16px">${STATUS[sub.status] ? STATUS[sub.status].label.split('—')[0] : ''}</b><span>Status</span></div>
+    ${svc ? `<div class="stat green"><b>${esc(svc.fee)}</b><span>सेवा शुल्क</span></div>` : ''}
+    ${sub.agent ? `<div class="stat blue"><b style="font-size:15px">${esc(sub.agent.phone)}</b><span>एजेंट</span></div>` : ''}
+  </div>`;
+}
 
-  const statusBtns = ['pending', 'processing', 'completed', 'cancelled'].map((st) =>
+function applicantNote(sub) {
+  if (sub.fields.applicant_type !== 'नाबालिग (पिता आवेदक)') return '';
+  return `<div class="note" style="margin-bottom:14px;"><b>नाबालिग आवेदन:</b> आवेदक = पिता/अभिभावक (आधार व मोबाइल पिता का), प्रमाण पत्र नाबालिग के नाम पर बनेगा।</div>`;
+}
+
+function custWa(sub) {
+  return `https://wa.me/91${esc(sub.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${sub.fields.name} जी! आपका आवेदन (${sub.receipt}) - ${sub.serviceName} के बारे में:`)}`;
+}
+
+// ---------- SUPER ADMIN detail ----------
+function adminDetailPage(sub) {
+  const isApproval = sub.status === 'approval_pending';
+
+  const approveBox = isApproval ? `
+    <div class="approve-box">
+      <h2 style="margin-bottom:8px;">एजेंट का आवेदन — स्वीकृति दें?</h2>
+      <p style="font-size:13.5px; color:#166534; margin-bottom:12px;">दस्तावेज़ और जानकारी जाँच लें। Approve करने पर आवेदन "स्वीकार हुआ (Pending)" में चला जाएगा और प्रक्रिया शुरू होगी।</p>
+      <form method="POST" action="/admin/approve/${sub.id}">
+        <button class="btn" style="background:var(--green)" type="submit">✓ स्वीकृत करें (Approve)</button>
+      </form>
+      <div class="reject-row">
+        <form method="POST" action="/admin/reject/${sub.id}" style="display:flex; gap:8px; flex-wrap:wrap; width:100%;">
+          <input type="text" name="reason" placeholder="अस्वीकृति का कारण (एजेंट को दिखेगा) — जैसे: आधार की फोटो साफ नहीं है">
+          <button class="btn danger sm" type="submit">✗ अस्वीकृत करें (Reject)</button>
+        </form>
+      </div>
+    </div>` : '';
+
+  const statusBtns = isApproval ? '' : ['pending', 'processing', 'completed', 'rejected', 'cancelled'].map((st) =>
     `<form method="POST" action="/admin/status/${sub.id}" style="display:inline;">
        <input type="hidden" name="status" value="${st}">
        <input type="hidden" name="back" value="detail">
-       <button class="btn sm ${st === 'completed' ? '' : st === 'cancelled' ? 'danger' : 'out'}" type="submit">${STATUS[st].label}</button>
+       <button class="btn sm ${st === 'completed' ? '' : (st === 'cancelled' || st === 'rejected') ? 'danger' : 'out'}" type="submit">${STATUS[st].label}</button>
      </form>`).join(' ');
 
   const body = `
@@ -144,7 +274,7 @@ function adminDetailPage(sub) {
   <div class="admin-head">
     <div>
       <h1>${esc(sub.serviceName)}</h1>
-      <small style="color:var(--muted)">जमा: ${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })} · अंतिम बदलाव: ${new Date(sub.updatedAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+      <small style="color:var(--muted)">जमा: ${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })} · अंतिम बदलाव: ${new Date(sub.updatedAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}${sub.approvedAt ? ` · Approved: ${new Date(sub.approvedAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/receipt/${encodeURIComponent(sub.receipt)}" target="_blank">${I.print} रसीद प्रिंट</a>
@@ -152,19 +282,17 @@ function adminDetailPage(sub) {
     </div>
   </div>
 
-  <div class="stat-grid">
-    <div class="stat blue"><b style="font-size:20px">${esc(sub.receipt)}</b><span>रसीद नंबर</span></div>
-    <div class="stat ${sub.status === 'completed' ? 'green' : sub.status === 'cancelled' ? 'red' : 'amber'}"><b style="font-size:16px">${STATUS[sub.status] ? STATUS[sub.status].label.split('—')[0] : ''}</b><span>Status</span></div>
-    ${svc ? `<div class="stat green"><b>${esc(svc.fee)}</b><span>सेवा शुल्क</span></div>` : ''}
-  </div>
+  ${detailHeadStats(sub)}
+  ${applicantNote(sub)}
 
   <div class="cols">
     <div class="panel">
       <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
-      ${docs}
+      ${detailDocs(sub)}
+      ${approveBox}
       <div style="border-top:1.5px solid var(--line); margin-top:16px; padding-top:14px;">
         <h2 style="margin-bottom:10px;">Status बदलें</h2>
-        ${statusBtns}
+        ${statusBtns || '<small style="color:var(--muted)">पहले Approve/Reject करें</small>'}
         <form method="POST" action="/admin/delete/${sub.id}" style="margin-top:16px;" onsubmit="return confirm('यह आवेदन और सभी दस्तावेज़ हमेशा के लिए हट जाएँगे। हटाएँ?');">
           <button class="btn sm danger" type="submit">आवेदन हटाएँ (Delete)</button>
         </form>
@@ -174,8 +302,46 @@ function adminDetailPage(sub) {
     <div class="panel">
       <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
       <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
-      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="tel:91${esc(sub.fields.mobile)}">${esc(sub.fields.mobile)}</a></b></div>
-      ${fields}
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+      ${detailFields(sub)}
+      ${sub.rejectedReason ? `<div class="err" style="margin-top:14px;">अस्वीकृति का कारण: ${esc(sub.rejectedReason)}</div>` : ''}
+    </div>
+  </div>
+</div>`;
+  return shell('आवेदन ' + sub.receipt, body);
+}
+
+// ---------- AGENT detail (sirf apna aavedan) ----------
+function agentDetailPage(sub) {
+  const body = `
+<div class="adm-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>${esc(sub.serviceName)}</h1>
+      <small style="color:var(--muted)">जमा: ${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })} · एजेंट: ${esc(sub.agent ? sub.agent.phone : '')}</small>
+    </div>
+    <div class="acts">
+      <a class="btn sm out" href="/receipt/${encodeURIComponent(sub.receipt)}" target="_blank">${I.print} रसीद प्रिंट</a>
+      <a class="btn sm orange" href="https://wa.me/${esc(config.WHATSAPP)}?text=${encodeURIComponent(`स्वीकृति हेतु आवेदन — ${sub.receipt} | ${sub.serviceName} | ${sub.fields.name}`)}" target="_blank">${I.chat} एडमिन को WhatsApp करें</a>
+      <a class="btn sm out" href="/agent">← वापस सूची</a>
+    </div>
+  </div>
+
+  ${detailHeadStats(sub)}
+  ${sub.status === 'rejected' ? `<div class="err"><b>एडमिन ने अस्वीकृत किया।</b>${sub.rejectedReason ? `<br>कारण: ${esc(sub.rejectedReason)}` : ''}<br>सुधार करके दोबारा फॉर्म भरें।</div>` : ''}
+  ${sub.status === 'approval_pending' ? `<div class="note" style="margin-bottom:14px;">एडमिन की स्वीकृति का इंतज़ार है — Approve होने पर Status "स्वीकार हुआ" हो जाएगा। जल्दी हो तो एडमिन (${esc(config.PHONE_DISPLAY)}) को WhatsApp करें।</div>` : ''}
+  ${applicantNote(sub)}
+
+  <div class="cols">
+    <div class="panel">
+      <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
+      ${detailDocs(sub)}
+    </div>
+    <div class="panel">
+      <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+      ${detailFields(sub)}
     </div>
   </div>
 </div>`;
@@ -186,4 +352,4 @@ function baseCss() {
   return require('./views').css;
 }
 
-module.exports = { adminLoginPage, adminDashboard, adminDetailPage };
+module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage };
