@@ -2,6 +2,7 @@
 //  Customer-facing pages (Hindi + English mix)
 // ============================================================
 const config = require('./config');
+const { commonFields, addressFields } = require('./services');
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -145,6 +146,8 @@ section{padding:48px 0;}
 @media(max-width:860px){ .cols{grid-template-columns:1fr;} }
 .panel{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px;}
 .panel h2{font-size:18px; color:var(--blue); margin-bottom:14px; display:flex; align-items:center; gap:8px;}
+.panel h2 svg{width:20px; height:20px; flex-shrink:0;}
+.doc-link svg{width:15px; height:15px; flex-shrink:0;}
 .dlist{list-style:none;}
 .dlist li{display:flex; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line); font-size:14.5px; align-items:flex-start;}
 .dlist li:last-child{border:none;}
@@ -448,7 +451,7 @@ function serviceDetailPage(svc) {
     <div class="ic" style="background:${svc.color}">${I[svc.icon]}</div>
     <div>
       <h1>${esc(svc.name)}</h1>
-      <div class="en">${esc(s.nameEn)}</div>
+      <div class="en">${esc(svc.nameEn)}</div>
       <p>${esc(svc.desc)}</p>
     </div>
     <div class="fee-tag"><small>सेवा शुल्क</small><b>${esc(svc.fee)}</b><small>${esc(svc.feeNote || '')}</small></div>
@@ -627,6 +630,6 @@ function errorPage(msg, backHref) {
 }
 
 module.exports = {
-  esc, I, badge, STATUS,
+  esc, I, badge, STATUS, css,
   homePage, servicesPage, serviceDetailPage, statusPage, receiptPage, errorPage,
 };

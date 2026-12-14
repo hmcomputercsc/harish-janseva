@@ -53,7 +53,7 @@ function tokenValid(t) {
 function isAdmin(req) {
   const cookie = req.headers.cookie || '';
   const m = cookie.split(/;\s*/).find((c) => c.startsWith('hjs_admin='));
-  return tokenValid(m ? decodeURIComponent(m.slice(11)) : '');
+  return tokenValid(m ? decodeURIComponent(m.slice(10)) : '');
 }
 function requireAdmin(req, res, next) {
   if (isAdmin(req)) return next();

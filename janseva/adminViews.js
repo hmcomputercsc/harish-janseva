@@ -118,8 +118,7 @@ function adminDashboard({ st, subs, filters, svcCount }) {
     <tbody>${rows || `<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
   </table>
   </div>
-</div>
-${adminCss}`;
+</div>`;
   return shell('Admin — Dashboard', body);
 }
 
@@ -179,8 +178,7 @@ function adminDetailPage(sub) {
       ${fields}
     </div>
   </div>
-</div>
-${adminCss}`;
+</div>`;
   return shell('आवेदन ' + sub.receipt, body);
 }
 
