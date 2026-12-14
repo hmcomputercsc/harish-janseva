@@ -1,27 +1,55 @@
 // ============================================================
-//  Simple JSON database (koi native dependency nahi)
+//  Simple JSON database — local fs YA Vercel Blob (storage.js)
+//  - hero banner slides + UPI settings (admin se badle)
+//  - फीस ट्रैकिंग: 'nakad' (नकद) / 'udhar' (उधार)
+//  - मोबाइल नंबर से आवेदन खोज
 // ============================================================
 const fs = require('fs');
-const path = require('path');
+const config = require('./config');
+const storage = require('./storage');
 
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
-const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+const DB_KEY = 'data/db.json';
 
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+// Default hero slides (admin ne banaya nahi to ye ghoomenge)
+const DEFAULT_SLIDES = [
+  { badge: 'नई योजना — उत्तर प्रदेश', title: 'मुख्यमंत्री कमल योजना', sub: 'UP की महिलाओं को हर महीने ₹1,000 सीधे बैंक खाते में — रजिस्ट्रेशन शुरू!', cta: '/seva/kamal-yojana', ctaLabel: 'अभी आवेदन करें' },
+  { badge: 'बिना OTP', title: 'PAN कार्ड — Without OTP', sub: 'सिर्फ आधार + फोटो भेजें, बाकी फॉर्म हम भर देंगे। ePAN जल्दी घर पर।', cta: '/seva/pan-card', ctaLabel: 'PAN आवेदन करें' },
+  { badge: 'श्रमिक योजना', title: 'ई-श्रम कार्ड', sub: '₹2 लाख का बीमा और सरकारी योजनाओं का लाभ — 10 मिनट में आवेदन।', cta: '/seva/e-shram', ctaLabel: 'आवेदन करें' },
+  { badge: 'बेटी के लिए', title: 'कन्या सुमंगला योजना', sub: 'बेटी के भविष्य के लिए सरकारी सहायता राशि — आज ही आवेदन करें।', cta: '/seva/kanya-sumangala', ctaLabel: 'आवेदन करें' },
+  { badge: 'व्यापार', title: 'GST रजिस्ट्रेशन — 1 घंटे में', sub: 'व्यापार शुरू करने के लिए GST नंबर — आज ही बनवाएँ।', cta: '/seva/gst', ctaLabel: 'GST बनवाएँ' },
+];
 
-function load() {
-  try {
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-  } catch (e) {
-    return { submissions: [], counter: 0 };
-  }
+// purani values ('paid'/'pending') ko naye नकद/उधार me badlo
+function normalizePay(s) {
+  if (s && (s.payStatus === 'paid' || s.payStatus === 'nakad')) s.payStatus = 'nakad';
+  else if (s) s.payStatus = 'udhar';
 }
 
-function save(db) {
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE);
+async function load() {
+  const text = await storage.readText(DB_KEY);
+  let db = null;
+  try { db = text ? JSON.parse(text) : null; } catch (e) { db = null; }
+  if (!db || !Array.isArray(db.submissions)) db = { submissions: [], counter: 0 };
+  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  db.submissions.forEach(normalizePay);
+  return db;
+}
+
+async function save(db) {
+  await storage.writeText(DB_KEY, JSON.stringify(db));
+}
+
+// ek-ek write queue (same instance ki races se bachav)
+let chain = Promise.resolve();
+function atomically(mutator) {
+  const run = chain.then(async () => {
+    const db = await load();
+    const out = await mutator(db);
+    await save(db);
+    return out;
+  });
+  chain = run.then(() => undefined, () => undefined);
+  return run;
 }
 
 function newReceiptNo(db) {
@@ -32,48 +60,56 @@ function newReceiptNo(db) {
   return `HJS-${yy}${mm}-${String(db.counter).padStart(4, '0')}`;
 }
 
-function createSubmission({ serviceSlug, serviceName, fields, docs, agent }) {
-  const db = load();
-  const receipt = newReceiptNo(db);
-  const sub = {
-    id: 's' + Date.now() + Math.floor(Math.random() * 1000),
-    receipt,
-    serviceSlug,
-    serviceName,
-    fields: fields || {},
-    docs: docs || [],
-    // agent ne submit kiya -> pehle super admin ki approval chahiye
-    agent: agent ? { phone: agent.phone, name: agent.name || '' } : null,
-    status: agent ? 'approval_pending' : 'pending',
-    // fees jama/baki tracking (agent/admin mark karega)
-    payStatus: 'pending',   // 'pending' = जमा बाकी | 'paid' = जमा हो गई
-    payAmount: '',          // जमा की गई राशि (₹) — optional
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  db.submissions.push(sub);
-  save(db);
-  return sub;
+function createSubmission({ serviceSlug, serviceName, fields, docs, agent, payStatus }) {
+  return atomically((db) => {
+    const receipt = newReceiptNo(db);
+    const sub = {
+      id: 's' + Date.now() + Math.floor(Math.random() * 1000),
+      receipt,
+      serviceSlug,
+      serviceName,
+      fields: fields || {},
+      docs: docs || [],
+      // agent/admin ne submit kiya -> pehle super admin ki approval chahiye
+      agent: agent ? { phone: agent.phone, name: agent.name || '' } : null,
+      status: agent ? 'approval_pending' : 'pending',
+      // फीस: online (UPI स्क्रीनशॉट सहित) = नकद | एजेंट/दुकान = उधार (बाद में बदलें)
+      payStatus: payStatus === 'nakad' ? 'nakad' : 'udhar',
+      payMethod: payStatus === 'nakad' ? 'online-upi' : 'shop',
+      payAmount: '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    db.submissions.push(sub);
+    return sub;
+  });
 }
 
-function getSubmission(receipt) {
-  const db = load();
+async function getSubmission(receipt) {
+  const db = await load();
   return db.submissions.find((s) => s.receipt.toLowerCase() === String(receipt).toLowerCase()) || null;
 }
 
-function getById(id) {
-  const db = load();
+async function getById(id) {
+  const db = await load();
   return db.submissions.find((s) => s.id === id) || null;
 }
 
-function listSubmissions({ service, status, q, agent, pay, limit = 200 } = {}) {
-  const db = load();
+async function getByMobile(mobile) {
+  const db = await load();
+  return db.submissions
+    .filter((s) => String((s.fields && s.fields.mobile) || '') === String(mobile))
+    .reverse();
+}
+
+async function listSubmissions({ service, status, q, agent, pay, limit = 200 } = {}) {
+  const db = await load();
   let list = db.submissions.slice().reverse(); // newest first
   if (service) list = list.filter((s) => s.serviceSlug === service);
   if (status) list = list.filter((s) => s.status === status);
   if (agent) list = list.filter((s) => s.agent && s.agent.phone === agent);
-  if (pay === 'paid') list = list.filter((s) => s.payStatus === 'paid');
-  if (pay === 'pending') list = list.filter((s) => s.payStatus !== 'paid');
+  if (pay === 'nakad') list = list.filter((s) => s.payStatus === 'nakad');
+  if (pay === 'udhar') list = list.filter((s) => s.payStatus !== 'nakad');
   if (q) {
     const t = q.toLowerCase();
     list = list.filter(
@@ -87,88 +123,112 @@ function listSubmissions({ service, status, q, agent, pay, limit = 200 } = {}) {
 }
 
 function updateStatus(id, status) {
-  const db = load();
-  const sub = db.submissions.find((s) => s.id === id);
-  if (!sub) return null;
-  sub.status = status;
-  sub.updatedAt = new Date().toISOString();
-  save(db);
-  return sub;
+  return atomically((db) => {
+    const sub = db.submissions.find((s) => s.id === id);
+    if (!sub) return null;
+    sub.status = status;
+    sub.updatedAt = new Date().toISOString();
+    return sub;
+  });
 }
 
-// fees jama/baki update (agent ya admin)
+// फीस नकद/उधार update (agent ya admin)
 function updatePayment(id, { payStatus, payAmount } = {}) {
-  const db = load();
-  const sub = db.submissions.find((s) => s.id === id);
-  if (!sub) return null;
-  if (payStatus === 'paid' || payStatus === 'pending') sub.payStatus = payStatus;
-  sub.payAmount = (payAmount || '').toString().replace(/[^\d]/g, '').slice(0, 7);
-  sub.updatedAt = new Date().toISOString();
-  save(db);
-  return sub;
+  return atomically((db) => {
+    const sub = db.submissions.find((s) => s.id === id);
+    if (!sub) return null;
+    if (payStatus === 'nakad' || payStatus === 'udhar') sub.payStatus = payStatus;
+    sub.payAmount = (payAmount || '').toString().replace(/[^\d]/g, '').slice(0, 7);
+    sub.updatedAt = new Date().toISOString();
+    return sub;
+  });
 }
 
-// super admin approve kare -> processing shuru ho jayegi
+// super admin approve kare -> processing shuru
 function approveSubmission(id, approver) {
-  const db = load();
-  const sub = db.submissions.find((s) => s.id === id);
-  if (!sub) return null;
-  sub.status = 'pending';
-  sub.approvedBy = approver || 'admin';
-  sub.approvedAt = new Date().toISOString();
-  sub.updatedAt = new Date().toISOString();
-  save(db);
-  return sub;
+  return atomically((db) => {
+    const sub = db.submissions.find((s) => s.id === id);
+    if (!sub) return null;
+    sub.status = 'pending';
+    sub.approvedBy = approver || 'admin';
+    sub.approvedAt = new Date().toISOString();
+    sub.updatedAt = new Date().toISOString();
+    return sub;
+  });
 }
 
 // super admin reject kare -> agent ko wajah dikhegi
 function rejectSubmission(id, reason) {
-  const db = load();
-  const sub = db.submissions.find((s) => s.id === id);
-  if (!sub) return null;
-  sub.status = 'rejected';
-  sub.rejectedReason = (reason || '').toString().slice(0, 300);
-  sub.rejectedAt = new Date().toISOString();
-  sub.updatedAt = new Date().toISOString();
-  save(db);
-  return sub;
+  return atomically((db) => {
+    const sub = db.submissions.find((s) => s.id === id);
+    if (!sub) return null;
+    sub.status = 'rejected';
+    sub.rejectedReason = (reason || '').toString().slice(0, 300);
+    sub.rejectedAt = new Date().toISOString();
+    sub.updatedAt = new Date().toISOString();
+    return sub;
+  });
 }
 
 function deleteSubmission(id) {
-  const db = load();
-  const idx = db.submissions.findIndex((s) => s.id === id);
-  if (idx === -1) return false;
-  const [removed] = db.submissions.splice(idx, 1);
-  (removed.docs || []).forEach((d) => {
-    try { fs.unlinkSync(path.join(UPLOAD_DIR, d.filename)); } catch (e) {}
+  return atomically(async (db) => {
+    const idx = db.submissions.findIndex((s) => s.id === id);
+    if (idx === -1) return false;
+    const [removed] = db.submissions.splice(idx, 1);
+    // local mode me file bhi hatao (blob me chhote files rahne do)
+    if (!storage.isBlob()) {
+      (removed.docs || []).forEach((d) => {
+        try { fs.unlinkSync(require('path').join(config.UPLOAD_DIR, d.filename)); } catch (e) {}
+      });
+    }
+    return true;
   });
-  save(db);
-  return true;
 }
 
-function stats(agent) {
-  const db = load();
+// sirf READ — write nahi karte (stats par db save hona nahi chahiye)
+async function stats(agent) {
+  const db = await load();
   let list = db.submissions;
   if (agent) list = list.filter((s) => s.agent && s.agent.phone === agent);
-  const total = list.length;
   const bySt = (st) => list.filter((s) => s.status === st).length;
   return {
-    total,
+    total: list.length,
     approval_pending: bySt('approval_pending'),
     pending: bySt('pending'),
     processing: bySt('processing'),
     completed: bySt('completed'),
     rejected: bySt('rejected'),
     cancelled: bySt('cancelled'),
-    pay_pending: list.filter((s) => s.payStatus !== 'paid').length,
+    pay_nakad: list.filter((s) => s.payStatus === 'nakad').length,
+    pay_udhar: list.filter((s) => s.payStatus !== 'nakad').length,
   };
 }
 
+// ---------- hero banner + UPI settings ----------
+async function getSettings() {
+  const db = await load();
+  const st = db.settings || {};
+  const slides = Array.isArray(st.heroSlides) ? st.heroSlides.filter((s) => s && s.title) : [];
+  return {
+    upiId: ((st.upiId || '').toString().trim() || config.DEFAULT_UPI),
+    heroSlides: slides.length ? slides : DEFAULT_SLIDES,
+    defaultSlides: DEFAULT_SLIDES,
+  };
+}
+
+function saveSettings(patch) {
+  return atomically((db) => {
+    db.settings = Object.assign({}, db.settings || {}, patch);
+    return db.settings;
+  });
+}
+
 module.exports = {
-  UPLOAD_DIR,
+  DEFAULT_SLIDES,
   createSubmission,
   getSubmission,
   getById,
+  getByMobile,
   listSubmissions,
   updateStatus,
   updatePayment,
@@ -176,4 +236,6 @@ module.exports = {
   rejectSubmission,
   deleteSubmission,
   stats,
+  getSettings,
+  saveSettings,
 };

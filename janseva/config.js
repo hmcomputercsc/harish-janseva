@@ -1,6 +1,7 @@
 // ============================================================
 //  HARSHISH JAN SEVA - Central Config (yahan sab kuch badal sakte hain)
 // ============================================================
+const path = require('path');
 
 module.exports = {
   BRAND: {
@@ -27,6 +28,16 @@ module.exports = {
     '9528183874': { password: '251306',    role: 'agent', name: 'एजेंट — 9528183874' },
   },
   ADMIN_SECRET: 'hjs-9f4c2e71a8b35d06-secret',
+
+  // ---------- Online payment (UPI) ----------
+  // Website se (bina agent login) aavedan par ye UPI ID dikhega —
+  // customer pehle pay karega, phir screenshot upload karke submit karega.
+  // Admin panel ke "सेटिंग्स" page se bhi badla ja sakta hai.
+  DEFAULT_UPI: 'harishmugal@oksbi',
+
+  // ---------- Storage ----------
+  DATA_DIR: path.join(__dirname, 'data'),
+  UPLOAD_DIR: path.join(__dirname, 'data', 'uploads'),
 
   PORT: 3000,
 };

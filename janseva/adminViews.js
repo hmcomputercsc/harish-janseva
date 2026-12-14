@@ -20,29 +20,31 @@ function fieldLabel(k) {
 
 // ---------- फीस जमा/बाकी (payment tracking) ----------
 function payBadge(sub) {
-  const paid = sub.payStatus === 'paid';
+  const nakad = sub.payStatus === 'nakad';
   const amt = sub.payAmount ? ' · ₹' + esc(sub.payAmount) : '';
-  return paid
-    ? `<span class="pay-badge paid">जमा${amt}</span>`
-    : `<span class="pay-badge due">बाकी${amt}</span>`;
+  return nakad
+    ? `<span class="pay-badge paid">नकद${amt}</span>`
+    : `<span class="pay-badge due">उधार${amt}</span>`;
 }
 
 function payBox(sub, action) {
-  const paid = sub.payStatus === 'paid';
+  const nakad = sub.payStatus === 'nakad';
+  const shot = (sub.docs || []).find((d) => d.label && /स्क्रीनशॉट/i.test(d.label));
   return `
-    <div class="pay-box ${paid ? 'paid' : 'due'}">
-      <h2 style="margin-bottom:8px;">${I.rupee} फीस / Payment</h2>
+    <div class="pay-box ${nakad ? 'paid' : 'due'}">
+      <h2 style="margin-bottom:8px;">${I.rupee} फीस — नकद / उधार</h2>
       <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
-        ${paid ? '<span class="pay-badge paid">फीस जमा हो गई</span>' : '<span class="pay-badge due">फीस जमा बाकी है</span>'}
+        ${nakad ? '<span class="pay-badge paid">नकद में मिल गई</span>' : '<span class="pay-badge due">उधार पर है — बाकी</span>'}
         ${sub.payAmount ? `<b style="font-size:16px;">₹${esc(sub.payAmount)}</b>` : ''}
       </div>
+      ${shot ? `<div style="margin-bottom:12px;"><a class="doc-link" href="/uploads/${esc(shot.filename)}" target="_blank">${I.doc} पेमेंट स्क्रीनशॉट देखें</a></div>` : ''}
       <form method="POST" action="${action}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <input type="hidden" name="back" value="detail">
-        <input type="number" name="payAmount" min="0" step="1" placeholder="जमा राशि (₹)" value="${esc(sub.payAmount || '')}" style="width:170px; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;">
-        <button class="btn sm" style="background:var(--green)" name="payStatus" value="paid" type="submit">फीस जमा — Mark Paid</button>
-        <button class="btn sm danger" name="payStatus" value="pending" type="submit">फीस बाकी</button>
+        <input type="number" name="payAmount" min="0" step="1" placeholder="राशि (₹) — optional" value="${esc(sub.payAmount || '')}" style="width:170px; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;">
+        <button class="btn sm" style="background:var(--green)" name="payStatus" value="nakad" type="submit">नकद में मिली</button>
+        <button class="btn sm danger" name="payStatus" value="udhar" type="submit">उधार पर है</button>
       </form>
-      <small style="color:var(--muted); display:block; margin-top:7px;">ग्राहक से फीस लेने के बाद "फीस जमा" दबाएँ। राशि भरना optional है — डालने पर रिकॉर्ड में ₹ दिखेगा।</small>
+      <small style="color:var(--muted); display:block; margin-top:7px;">Online (UPI स्क्रीनशॉट वाले) आवेदन अपने आप "नकद" में दर्ज होते हैं। दुकान पर फीस लेने के बाद "नकद में मिली" दबाएँ — उधार रहने देना हो तो "उधार पर है"। राशि भरना optional है।</small>
     </div>`;
 }
 
@@ -109,9 +111,9 @@ const FILTER_STATUSES = ['approval_pending', 'pending', 'processing', 'completed
 
 // ---------- agent waala row (admin table me) ----------
 function agentTag(sub) {
-  return sub.agent
-    ? `<span class="agent-tag">${I.chat} एजेंट: ${esc(sub.agent.phone)}</span>`
-    : `<span style="color:var(--muted);font-size:12px;">सीधे (customer)</span>`;
+  if (sub.agent) return `<span class="agent-tag">${I.chat} एजेंट: ${esc(sub.agent.phone)}</span>`;
+  if (sub.payMethod === 'online-upi') return `<span class="agent-tag" style="background:#fff7ed; color:#9a3412;">Online — UPI स्क्रीनशॉट</span>`;
+  return `<span style="color:var(--muted);font-size:12px;">सीधे (customer)</span>`;
 }
 
 // ---------- SUPER ADMIN dashboard ----------
@@ -145,8 +147,8 @@ function adminDashboard({ st, subs, filters }) {
   ).join('');
   const payOptions = [
     ['', 'सभी फीस'],
-    ['pending', 'फीस बाकी'],
-    ['paid', 'फीस जमा'],
+    ['udhar', 'उधार — बाकी'],
+    ['nakad', 'नकद — जमा'],
   ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
 
   const body = `
@@ -157,6 +159,7 @@ function adminDashboard({ st, subs, filters }) {
       <small style="color:var(--muted)">सभी आवेदन (customer + agent) यहाँ हैं। एजेंट के भेजे आवेदन Approve/Reject करें — "देखें" पर क्लिक करें।</small>
     </div>
     <div class="acts">
+      <a class="btn sm orange" href="/admin/settings">⚙ Hero बैनर / UPI सेटिंग्स</a>
       <a class="btn sm out" href="/" target="_blank">Website dekhein</a>
       <a class="btn sm out" href="/admin/export.csv">Excel (CSV) Download</a>
       <a class="btn sm danger" href="/logout">Logout</a>
@@ -171,7 +174,8 @@ function adminDashboard({ st, subs, filters }) {
     <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
     <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
     <div class="stat red"><b>${st.cancelled}</b><span>रद्द</span></div>
-    <div class="stat amber"><b>${st.pay_pending}</b><span>फीस जमा बाकी</span></div>
+    <div class="stat amber"><b>${st.pay_udhar}</b><span>फीस उधार (बाकी)</span></div>
+    <div class="stat green"><b>${st.pay_nakad}</b><span>फीस नकद (जमा)</span></div>
   </div>
 
   <form method="GET" action="/admin" class="filters">
@@ -216,8 +220,8 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
   ).join('');
   const payOptions = [
     ['', 'सभी फीस'],
-    ['pending', 'फीस बाकी'],
-    ['paid', 'फीस जमा'],
+    ['udhar', 'उधार — बाकी'],
+    ['nakad', 'नकद — जमा'],
   ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
 
   const body = `
@@ -240,7 +244,8 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
     <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
     <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
     <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
-    <div class="stat amber"><b>${st.pay_pending}</b><span>फीस जमा बाकी</span></div>
+    <div class="stat amber"><b>${st.pay_udhar}</b><span>फीस उधार (बाकी)</span></div>
+    <div class="stat green"><b>${st.pay_nakad}</b><span>फीस नकद (जमा)</span></div>
   </div>
 
   <form method="GET" action="/agent" class="filters">
@@ -295,6 +300,22 @@ function custWa(sub) {
   return `https://wa.me/91${esc(sub.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${sub.fields.name} जी! आपका आवेदन (${sub.receipt}) - ${sub.serviceName} के बारे में:`)}`;
 }
 
+// यह आवेदन किस काम के पोर्टल से होगा (mgopan / edistrict / cmkamal)
+function portalBox(sub) {
+  const svc = svcBySlug[sub.serviceSlug];
+  if (!svc || !svc.portal) return '';
+  const p = svc.portal;
+  return `
+  <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:14px; padding:14px 16px; margin-top:14px;">
+    <h2 style="color:#1d4ed8 !important; margin-bottom:6px;">यह काम किस पोर्टल से होगा (Work Portal)</h2>
+    <div style="font-size:14px; line-height:1.6;">
+      <b>${esc(p.name)}</b> — <a class="doc-link" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>
+      <div style="margin-top:6px; color:#334155;">${esc(p.note)}</div>
+      <small style="color:var(--muted); display:block; margin-top:6px;">ग्राहक की ऊपर दी गई जानकारी और बाईं ओर के दस्तावेज़ इसी पोर्टल के फॉर्म में भरने के लिए हैं।</small>
+    </div>
+  </div>`;
+}
+
 // ---------- SUPER ADMIN detail ----------
 function adminDetailPage(sub) {
   const isApproval = sub.status === 'approval_pending';
@@ -336,6 +357,7 @@ function adminDetailPage(sub) {
 
   ${detailHeadStats(sub)}
   ${applicantNote(sub)}
+  ${portalBox(sub)}
 
   <div class="cols">
     <div class="panel">
@@ -384,6 +406,7 @@ function agentDetailPage(sub) {
   ${sub.status === 'rejected' ? `<div class="err"><b>एडमिन ने अस्वीकृत किया।</b>${sub.rejectedReason ? `<br>कारण: ${esc(sub.rejectedReason)}` : ''}<br>सुधार करके दोबारा फॉर्म भरें।</div>` : ''}
   ${sub.status === 'approval_pending' ? `<div class="note" style="margin-bottom:14px;">एडमिन की स्वीकृति का इंतज़ार है — Approve होने पर Status "स्वीकार हुआ" हो जाएगा। जल्दी हो तो एडमिन (${esc(config.PHONE_DISPLAY)}) को WhatsApp करें।</div>` : ''}
   ${applicantNote(sub)}
+  ${portalBox(sub)}
 
   <div class="cols">
     <div class="panel">
@@ -402,8 +425,64 @@ function agentDetailPage(sub) {
   return shell('आवेदन ' + sub.receipt, body);
 }
 
+// ---------- सेटिंग्स: hero बैनर स्लाइड + UPI ----------
+function settingsPage(settings) {
+  const slides = (settings && Array.isArray(settings.heroSlides)) ? settings.heroSlides : [];
+  const upi = (settings && settings.upiId) || config.DEFAULT_UPI;
+  const rowStyle = 'border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;';
+  let rows = '';
+  for (let i = 0; i < 6; i++) {
+    const sl = slides[i] || { badge: '', title: '', sub: '', cta: '', ctaLabel: '' };
+    const hide = i >= Math.max(slides.length, 1) ? 'display:none; ' : '';
+    rows += `
+    <div class="slide-row" style="${hide}${rowStyle}">
+      <div class="form-grid">
+        <div class="fg"><label>Badge (ऊपर छोटा लेबल)</label><input name="slideBadge${i}" value="${esc(sl.badge || '')}" placeholder="जैसे: सरकारी योजना"></div>
+        <div class="fg"><label>योजना / सेवा का नाम (बड़ा टेक्स्ट)</label><input name="slideTitle${i}" value="${esc(sl.title || '')}" placeholder="जैसे: मुख्यमंत्री कमल योजना"></div>
+        <div class="fg full"><label>छोटी जानकारी (1 लाइन)</label><input name="slideSub${i}" value="${esc(sl.sub || '')}" placeholder="जैसे: हर महीने ₹1000 सीधे महिलाओं के खाते में"></div>
+        <div class="fg"><label>बटन का लिंक</label><input name="slideCta${i}" value="${esc(sl.cta || '')}" placeholder="/seva/kamal-yojana"></div>
+        <div class="fg"><label>बटन का टेक्स्ट</label><input name="slideLabel${i}" value="${esc(sl.ctaLabel || '')}" placeholder="अभी आवेदन करें"></div>
+      </div>
+    </div>`;
+  }
+  const body = `
+<div class="adm-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>सेटिंग्स — Hero बैनर + UPI</h1>
+      <small style="color:var(--muted)">होमपेज पर घूमने वाली योजना स्लाइड और online पेमेंट की UPI ID यहाँ से बदलें। सेव करते ही website पर दिखने लगेगा।</small>
+    </div>
+    <div class="acts">
+      <a class="btn sm out" href="/admin">← Dashboard</a>
+      <a class="btn sm danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  <form method="POST" action="/admin/settings">
+    <div class="panel" style="margin-bottom:18px;">
+      <h2>${I.rupee} UPI ID (Online पेमेंट के लिए)</h2>
+      <div class="fg" style="max-width:420px;">
+        <label>UPI ID</label>
+        <input name="upiId" value="${esc(upi)}" placeholder="जैसे: shop@upi">
+        <small>Website से (बिना agent login) आवेदन करने वाले customer इसी UPI पर भुगतान करके स्क्रीनशॉट अपलोड करेंगे — स्क्रीनशॉट के बिना आवेदन जमा नहीं होगा।</small>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:18px;">
+      <h2>${I.doc} Hero बैनर स्लाइड (योजनाएँ)</h2>
+      <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">होमपेज पर हर 4.5 सेकंड में स्लाइड बदलेगी। नाम खाली छोड़ देने पर वह स्लाइड हट जाएगी। 3–6 स्लाइड रखें।</p>
+      ${rows}
+      <button type="button" class="btn sm out" onclick="(function(){var rs=document.querySelectorAll('.slide-row');for(var k=0;k<rs.length;k++){if(rs[k].style.display.indexOf('none')>-1){rs[k].style.display='';break;}}})();">+ नई स्लाइड जोड़ें</button>
+    </div>
+
+    <button class="btn" type="submit" style="padding:13px 30px; font-size:16px;">सेटिंग्स सेव करें</button>
+  </form>
+</div>`;
+  return shell('सेटिंग्स', body);
+}
+
 function baseCss() {
   return require('./views').css;
 }
 
-module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage };
+module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage };

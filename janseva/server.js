@@ -1,6 +1,9 @@
 // ============================================================
 //  HARSHISH JAN SEVA — Server
-//  Roles: admin (super admin — sab data, approval) | agent (sirf apna kaam)
+//  - Public customer: UPI payment (screenshot) ke saath apply
+//  - Agent/Admin login: payment ke bina apply (approval flow)
+//  - Vercel-ready: process.env.VERCEL set ho to serverless app,
+//    data + uploads Vercel Blob par (storage.js)
 // ============================================================
 const express = require('express');
 const multer = require('multer');
@@ -10,33 +13,77 @@ const crypto = require('crypto');
 const config = require('./config');
 const { services, commonFields, addressFields } = require('./services');
 const db = require('./db');
+const storage = require('./storage');
 const views = require('./views');
 const adminViews = require('./adminViews');
+
+const IS_VERCEL = Boolean(process.env.VERCEL);
 
 const app = express();
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
+// async route handler wrapper
+const wrap = (fn) => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
+
 // ---------- uploads ----------
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, db.UPLOAD_DIR),
-  filename: (req, file, cb) => {
-    const ext = (path.extname(file.originalname).toLowerCase().match(/^\.(jpe?g|png|webp|pdf|heic)$/i) || ['.jpg'])[0];
-    cb(null, Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext);
-  },
-});
+const FILE_RE = /^\.(jpe?g|png|webp|pdf|heic)$/i;
+const multerStorage = IS_VERCEL
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (req, file, cb) => { fs.mkdirSync(config.UPLOAD_DIR, { recursive: true }); cb(null, config.UPLOAD_DIR); },
+      filename: (req, file, cb) => {
+        const ext = (path.extname(file.originalname).toLowerCase().match(FILE_RE) || ['.jpg'])[0];
+        cb(null, Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext);
+      },
+    });
 const upload = multer({
-  storage,
-  limits: { fileSize: 5 * 1024 * 1024, files: 14 },
+  storage: multerStorage,
+  limits: { fileSize: 3 * 1024 * 1024, files: 14 },
   fileFilter: (req, file, cb) => {
-    if (/^\.(jpe?g|png|webp|pdf|heic)$/i.test(path.extname(file.originalname))) cb(null, true);
+    if (FILE_RE.test(path.extname(file.originalname))) cb(null, true);
     else cb(new Error('सिर्फ फोटो (JPG/PNG) या PDF फाइल अपलोड करें।'));
   },
 });
-// har service ke docUploads ke hisaab se doc0..docN fields (max 4 abhi)
-const MAX_UPLOADS = Math.max(3, ...services.map((s) => s.docUploads.length));
+
+const MAX_UPLOADS = Math.max(3, ...services.map((s) => (s.docUploads || []).length));
 const docFields = Array.from({ length: MAX_UPLOADS }, (_, i) => ({ name: 'doc' + i, maxCount: 1 }))
-  .concat([{ name: 'docExtra', maxCount: 8 }]);
+  .concat([{ name: 'docExtra', maxCount: 8 }, { name: 'docPay', maxCount: 1 }]);
+
+// sab uploaded files ko docs[] banata hai (Vercel par blob par upload karke)
+async function collectDocs(req) {
+  const picked = [];
+  const push = (name, label, isPay) => {
+    ((req.files && req.files[name]) || []).forEach((f) => picked.push({ label, file: f, isPay }));
+  };
+  services.find((s) => s.slug === req.params.slug).docUploads.forEach((d, i) => {
+    const o = typeof d === 'string' ? { label: d } : d;
+    push('doc' + i, o.label);
+  });
+  push('docExtra', 'अन्य दस्तावेज़');
+  push('docPay', 'पेमेंट स्क्रीनशॉट (UPI)', true);
+
+  const out = [];
+  for (const { label, file: f } of picked) {
+    let filename;
+    if (IS_VERCEL) {
+      const ext = (path.extname(f.originalname).toLowerCase().match(FILE_RE) || ['.jpg'])[0];
+      filename = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext;
+      await storage.putFile(filename, f.buffer, f.mimetype);
+    } else {
+      filename = f.filename; // disk storage khud save kar chuka
+    }
+    out.push({ label, filename, original: String(f.originalname || '').slice(0, 80), size: f.size });
+  }
+  return out;
+}
+
+function handleMulterErr(err, res, backHref) {
+  const msg = err && err.code === 'LIMIT_FILE_SIZE'
+    ? 'कोई फाइल 3 MB से बड़ी है। फोटो छोटी करके भेजें या सभी फाइलों का कुल 4 MB से कम रखें (बाकी WhatsApp पर भेज सकते हैं)।'
+    : (err && err.message) || 'फाइल अपलोड में समस्या आई।';
+  return res.status(400).send(views.errorPage(msg, backHref || '/'));
+}
 
 // ---------- login session (admin + agent) ----------
 const COOKIE = 'hjs_session';
@@ -81,8 +128,9 @@ function requireLogin(req, res, next) {
   if (getSession(req)) return next();
   return res.redirect('/login');
 }
-function setSessionCookie(res, token) {
-  res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${WEEK / 1000}`);
+function setSessionCookie(req, res, token) {
+  const secure = (req.secure || IS_VERCEL) ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${WEEK / 1000}`);
 }
 
 // ---------- login routes ----------
@@ -97,7 +145,7 @@ app.post('/login', (req, res) => {
   const password = (req.body.password || '').toString();
   const u = config.USERS[username];
   if (u && u.password === password) {
-    setSessionCookie(res, makeToken(username, u.role));
+    setSessionCookie(req, res, makeToken(username, u.role));
     return res.redirect(u.role === 'admin' ? '/admin' : '/agent');
   }
   res.send(adminViews.loginPage('गलत username या password! फिर से try करें।'));
@@ -109,26 +157,38 @@ app.get('/logout', (req, res) => {
 });
 
 // ---------- customer pages ----------
-app.get('/', (req, res) => res.send(views.homePage(services)));
+app.get('/', wrap(async (req, res) => {
+  res.send(views.homePage(services, await db.getSettings()));
+}));
+
 app.get('/sevayen', (req, res) => res.send(views.servicesPage(services)));
 
-app.get('/seva/:slug', (req, res) => {
+app.get('/seva/:slug', wrap(async (req, res) => {
   const svc = services.find((s) => s.slug === req.params.slug);
   if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
-  res.send(views.serviceDetailPage(svc));
-});
+  res.send(views.serviceDetailPage(svc, getSession(req), await db.getSettings()));
+}));
 
-app.get('/status', (req, res) => {
+// status: रसीद नंबर YA मोबाइल नंबर se
+app.get('/status', wrap(async (req, res) => {
   const q = (req.query.receipt || '').toString().trim();
-  const result = q ? db.getSubmission(q) : null;
-  res.send(views.statusPage(result, q));
-});
+  let result = null;
+  let list = null;
+  if (q) {
+    if (/^\d{10}$/.test(q)) {
+      list = await db.getByMobile(q);
+    } else {
+      result = await db.getSubmission(q);
+    }
+  }
+  res.send(views.statusPage(result, q, list));
+}));
 
-app.get('/receipt/:receipt', (req, res) => {
-  const sub = db.getSubmission(req.params.receipt);
+app.get('/receipt/:receipt', wrap(async (req, res) => {
+  const sub = await db.getSubmission(req.params.receipt);
   if (!sub) return res.status(404).send(views.errorPage('इस रसीद नंबर का आवेदन नहीं मिला।', '/status'));
   res.send(views.receiptPage(sub));
-});
+}));
 
 // downloadable govt forms (public)
 app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
@@ -138,161 +198,196 @@ app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
   res.download(f, 'swayam-ghoshna-patra.pdf');
 });
 
-app.get('/healthz', (req, res) => res.json({ ok: true }));
+app.get('/healthz', (req, res) => res.json({ ok: true, storage: storage.isBlob() ? 'blob' : 'fs' }));
 
 // ---------- apply (multipart) ----------
 const fieldDefs = [...commonFields, ...addressFields];
 
-app.post('/api/apply/:slug', (req, res) => {
+app.post('/api/apply/:slug', (req, res, next) => {
   const svc = services.find((s) => s.slug === req.params.slug);
-  if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
-
+  const back = svc ? '/seva/' + svc.slug : '/';
   upload.fields(docFields)(req, res, (err) => {
-    if (err) {
-      const msg = err.code === 'LIMIT_FILE_SIZE' ? 'फाइल 5 MB से बड़ी है। फोटो छोटी करके भेजें या WhatsApp पर भेजें।' : err.message;
-      return res.status(400).send(views.errorPage(msg, '/seva/' + svc.slug));
-    }
-
-    const fields = {};
-    fieldDefs.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
-    svc.extraFields.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
-    // आय/जाति/मूल निवास: वयस्क vs नाबालिग (पिता आवेदक)
-    if (svc.applicantType) {
-      fields.applicant_type = (req.body.applicant_type || 'adult') === 'minor' ? 'नाबालिग (पिता आवेदक)' : 'वयस्क (स्वयं)';
-    }
-    // आय/जाति/मूल निवास: ग्रामीण vs शहरी (दस्तावेज़ इसी हिसाब से)
-    if (svc.areaType) {
-      fields.area = (req.body.area || 'rural') === 'urban' ? 'शहरी (नगर/कस्बा)' : 'ग्रामीण (गाँव)';
-    }
-
-    // validation
-    const problems = [];
-    if (!fields.name) problems.push('नाम ज़रूरी है');
-    if (!/^\d{10}$/.test(fields.mobile)) problems.push('मोबाइल नंबर 10 अंक का होना चाहिए');
-    if (!/^\d{12}$/.test(fields.aadhaar)) problems.push('आधार नंबर 12 अंक का होना चाहिए');
-    if (!/^\d{6}$/.test(fields.pincode)) problems.push('पिन कोड 6 अंक का होना चाहिए');
-    svc.extraFields.forEach((f) => {
-      if (f.required && !fields[f.name]) problems.push(f.label + ' ज़रूरी है');
-    });
-    if (problems.length) {
-      return res.status(400).send(views.errorPage('कृपया ये सुधार करें: ' + problems.join('; '), '/seva/' + svc.slug));
-    }
-
-    // collect docs (docUploads में plain string या {label, area} object दोनों हो सकते हैं)
-    const docs = [];
-    svc.docUploads.forEach((d, i) => {
-      const o = typeof d === 'string' ? { label: d } : d;
-      (req.files && req.files['doc' + i] ? req.files['doc' + i] : []).forEach((f) => {
-        docs.push({ label: o.label, filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
-      });
-    });
-    (req.files && req.files.docExtra ? req.files.docExtra : []).forEach((f) => {
-      docs.push({ label: 'अन्य दस्तावेज़', filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
-    });
-
-    // agent login ho kar bhej raha hai -> pehle super admin ki approval lagegi
-    const session = getSession(req);
-    const agent = session && session.role === 'agent'
-      ? { phone: session.user, name: session.name }
-      : null;
-
-    const sub = db.createSubmission({
-      serviceSlug: svc.slug,
-      serviceName: svc.name,
-      fields,
-      docs,
-      agent,
-    });
-    res.redirect(303, '/receipt/' + encodeURIComponent(sub.receipt));
+    if (err) return handleMulterErr(err, res, back);
+    Promise.resolve(applyHandler(req, res, svc)).catch(next);
   });
 });
 
+async function applyHandler(req, res, svc) {
+  if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
+  const session = getSession(req);
+
+  const fields = {};
+  fieldDefs.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
+  (svc.extraFields || []).forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
+  // आय/जाति/मूल निवास: वयस्क vs नाबालिग (पिता आवेदक)
+  if (svc.applicantType) {
+    fields.applicant_type = (req.body.applicant_type || 'adult') === 'minor' ? 'नाबालिग (पिता आवेदक)' : 'वयस्क (स्वयं)';
+  }
+  // आय/जाति/मूल निवास: ग्रामीण vs शहरी (दस्तावेज़ इसी हिसाब से)
+  if (svc.areaType) {
+    fields.area = (req.body.area || 'rural') === 'urban' ? 'शहरी (नगर/कस्बा)' : 'ग्रामीण (गाँव)';
+  }
+
+  // validation
+  const problems = [];
+  if (!fields.name) problems.push('नाम ज़रूरी है');
+  if (!/^\d{10}$/.test(fields.mobile)) problems.push('मोबाइल नंबर 10 अंक का होना चाहिए');
+  if (!/^\d{12}$/.test(fields.aadhaar)) problems.push('आधार नंबर 12 अंक का होना चाहिए');
+  if (!svc.noAddress && !/^\d{6}$/.test(fields.pincode)) problems.push('पिन कोड 6 अंक का होना चाहिए');
+  (svc.extraFields || []).forEach((f) => {
+    if (f.required && !fields[f.name]) problems.push(f.label + ' ज़रूरी है');
+  });
+
+  // UPI PAYMENT: केवल बाहर से (बिना agent/admin login) — स्क्रीनशॉट ज़रूरी
+  const isAgent = Boolean(session);
+  const payFiles = (req.files && req.files.docPay) || [];
+  if (!isAgent && payFiles.length === 0) {
+    problems.push('पेमेंट का स्क्रीनशॉट ज़रूरी है — पहले UPI से भुगतान करें (स्क्रीनशॉट अपलोड किए बिना आवेदन जमा नहीं होगा)।');
+  }
+  if (problems.length) {
+    return res.status(400).send(views.errorPage('कृपया ये सुधार करें: ' + problems.join('; '), '/seva/' + svc.slug));
+  }
+
+  // agent login ho kar bhej raha hai -> pehle super admin ki approval lagegi
+  const agent = session && session.role === 'agent' ? { phone: session.user, name: session.name } : null;
+
+  const docs = await collectDocs(req);
+  // फीस: online (स्क्रीनशॉट सहित) = नकद | एजेंट/दुकान = उधार (बाद में बदल सकते हैं)
+  const payStatus = !isAgent && payFiles.length ? 'nakad' : 'udhar';
+
+  const sub = await db.createSubmission({
+    serviceSlug: svc.slug,
+    serviceName: svc.name,
+    fields,
+    docs,
+    agent,
+    payStatus,
+  });
+  res.redirect(303, '/receipt/' + encodeURIComponent(sub.receipt));
+}
+
 // ---------- uploads (logged-in: admin ya agent) ----------
-app.get('/uploads/:name', requireLogin, (req, res) => {
+app.get('/uploads/:name', requireLogin, wrap(async (req, res) => {
   const name = path.basename(req.params.name);
-  const file = path.join(db.UPLOAD_DIR, name);
-  if (!fs.existsSync(file)) return res.status(404).send('File not found');
-  res.sendFile(file);
-});
+  const ext = name.toLowerCase().split('.').pop();
+  const type = ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  try {
+    const buf = await storage.getFile(name);
+    if (!buf) return res.status(404).send('File not found');
+    res.setHeader('Content-Type', type);
+    res.send(buf);
+  } catch (e) {
+    res.status(404).send('File not found');
+  }
+}));
 
 // ---------- SUPER ADMIN panel ----------
-app.get('/admin', requireAdmin, (req, res) => {
-  const st = db.stats();
+app.get('/admin', requireAdmin, wrap(async (req, res) => {
+  const st = await db.stats();
   const filters = {
     service: (req.query.service || '').toString(),
     status: (req.query.status || '').toString(),
     pay: (req.query.pay || '').toString(),
     q: (req.query.q || '').toString().trim(),
   };
-  const subs = db.listSubmissions(filters);
+  const subs = await db.listSubmissions(filters);
   res.send(adminViews.adminDashboard({ st, subs, filters }));
-});
+}));
 
-app.post('/admin/approve/:id', requireAdmin, (req, res) => {
+app.post('/admin/approve/:id', requireAdmin, wrap(async (req, res) => {
   const session = getSession(req);
-  db.approveSubmission(req.params.id, session ? session.user : 'admin');
+  await db.approveSubmission(req.params.id, session ? session.user : 'admin');
   res.redirect('/admin');
-});
+}));
 
-app.post('/admin/reject/:id', requireAdmin, (req, res) => {
-  db.rejectSubmission(req.params.id, (req.body.reason || '').toString());
+app.post('/admin/reject/:id', requireAdmin, wrap(async (req, res) => {
+  await db.rejectSubmission(req.params.id, (req.body.reason || '').toString());
   res.redirect('/admin');
-});
+}));
 
-app.post('/admin/status/:id', requireAdmin, (req, res) => {
+app.post('/admin/status/:id', requireAdmin, wrap(async (req, res) => {
   const st = (req.body.status || '').toString();
   if (['pending', 'processing', 'completed', 'rejected', 'cancelled'].includes(st)) {
-    db.updateStatus(req.params.id, st);
+    await db.updateStatus(req.params.id, st);
   }
   if (req.body.back === 'detail') return res.redirect('/admin/detail/' + req.params.id);
   res.redirect('/admin');
-});
+}));
 
-// fees jama/baki mark (super admin)
-app.post('/admin/pay/:id', requireAdmin, (req, res) => {
-  if (db.getById(req.params.id)) {
-    db.updatePayment(req.params.id, {
+// फीस नकद/उधार mark (super admin)
+app.post('/admin/pay/:id', requireAdmin, wrap(async (req, res) => {
+  const sub = await db.getById(req.params.id);
+  if (sub) {
+    await db.updatePayment(sub.id, {
       payStatus: (req.body.payStatus || '').toString(),
       payAmount: (req.body.payAmount || '').toString(),
     });
   }
   if (req.body.back === 'detail') return res.redirect('/admin/detail/' + req.params.id);
   res.redirect('/admin');
-});
+}));
 
-app.post('/admin/delete/:id', requireAdmin, (req, res) => {
-  db.deleteSubmission(req.params.id);
+app.post('/admin/delete/:id', requireAdmin, wrap(async (req, res) => {
+  await db.deleteSubmission(req.params.id);
   res.redirect('/admin');
-});
+}));
 
-app.get('/admin/detail/:id', requireAdmin, (req, res) => {
-  const sub = db.getById(req.params.id);
+app.get('/admin/detail/:id', requireAdmin, wrap(async (req, res) => {
+  const sub = await db.getById(req.params.id);
   if (!sub) return res.status(404).send(views.errorPage('आवेदन नहीं मिला।', '/admin'));
   res.send(adminViews.adminDetailPage(sub));
-});
+}));
 
-app.get('/admin/export.csv', requireAdmin, (req, res) => {
-  const subs = db.listSubmissions({ limit: 5000 });
+// ---------- सेटिंग्स: hero बैनर + UPI ----------
+// form urlencoded YA multipart dono accept karo (multer.none fields parse karta hai)
+const formFieldsOnly = multer().none();
+app.get('/admin/settings', requireAdmin, wrap(async (req, res) => {
+  res.send(adminViews.settingsPage(await db.getSettings()));
+}));
+
+app.post('/admin/settings', requireAdmin, formFieldsOnly, wrap(async (req, res) => {
+  const heroSlides = [];
+  for (let i = 0; i < 6; i++) {
+    const title = (req.body['slideTitle' + i] || '').toString().trim();
+    if (!title) continue;
+    heroSlides.push({
+      badge: (req.body['slideBadge' + i] || '').toString().trim().slice(0, 60),
+      title: title.slice(0, 90),
+      sub: (req.body['slideSub' + i] || '').toString().trim().slice(0, 200),
+      cta: (req.body['slideCta' + i] || '').toString().trim() || '/sevayen',
+      ctaLabel: (req.body['slideLabel' + i] || '').toString().trim() || 'अभी आवेदन करें',
+    });
+  }
+  await db.saveSettings({
+    upiId: (req.body.upiId || '').toString().trim() || config.DEFAULT_UPI,
+    heroSlides,
+  });
+  res.redirect('/admin/settings');
+}));
+
+app.get('/admin/export.csv', requireAdmin, wrap(async (req, res) => {
+  const subs = await db.listSubmissions({ limit: 5000 });
   const allFieldNames = [];
   const addF = (n) => { if (!allFieldNames.includes(n)) allFieldNames.push(n); };
   [...commonFields, ...addressFields].forEach((f) => addF(f.name));
-  services.forEach((s) => s.extraFields.forEach((f) => addF(f.name)));
+  services.forEach((s) => (s.extraFields || []).forEach((f) => addF(f.name)));
   if (!allFieldNames.includes('applicant_type')) allFieldNames.push('applicant_type');
   if (!allFieldNames.includes('area')) allFieldNames.push('area');
 
-  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Submitted By', 'Agent', 'Fees', 'फीस स्थिति', 'फीस राशि (₹)']
+  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Source', 'Agent', 'Fees', 'फीस स्थिति', 'फीस राशि (₹)']
     .concat(allFieldNames.map(fieldLabelSafe)).concat(['Documents']);
   const rows = subs.map((s) => {
     const svc = services.find((x) => x.slug === s.serviceSlug);
+    const src = s.agent ? 'एजेंट' : (s.payMethod === 'online-upi' ? 'Online (UPI)' : 'Customer/स्वयं');
     return [
       s.receipt,
       new Date(s.createdAt).toLocaleString('hi-IN'),
       s.serviceName,
       s.status,
-      s.agent ? 'एजेंट' : 'Customer/स्वयं',
+      src,
       s.agent ? s.agent.phone : '',
       svc ? svc.fee : '',
-      s.payStatus === 'paid' ? 'जमा' : 'बाकी',
+      s.payStatus === 'nakad' ? 'नकद' : 'उधार',
       s.payAmount || '',
     ].concat(allFieldNames.map((n) => s.fields[n] || '')).concat([(s.docs || []).map((d) => d.label).join(' | ')]);
   });
@@ -301,7 +396,7 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="harshish-jan-seva-applications.csv"');
   res.send(csv);
-});
+}));
 
 function fieldLabelSafe(k) {
   const all = [...commonFields, ...addressFields].find((f) => f.name === k);
@@ -309,50 +404,50 @@ function fieldLabelSafe(k) {
   if (k === 'applicant_type') return 'आवेदन प्रकार (वयस्क/नाबालिग)';
   if (k === 'area') return 'क्षेत्र (ग्रामीण/शहरी)';
   for (const s of services) {
-    const f = s.extraFields.find((x) => x.name === k);
+    const f = (s.extraFields || []).find((x) => x.name === k);
     if (f) return f.label;
   }
   return k;
 }
 
 // ---------- AGENT panel (sirf apna kaam) ----------
-app.get('/agent', requireAgent, (req, res) => {
+app.get('/agent', requireAgent, wrap(async (req, res) => {
   const session = getSession(req);
-  const st = db.stats(session.user);
+  const st = await db.stats(session.user);
   const filters = {
     service: (req.query.service || '').toString(),
     status: (req.query.status || '').toString(),
     pay: (req.query.pay || '').toString(),
     q: (req.query.q || '').toString().trim(),
   };
-  const subs = db.listSubmissions({ ...filters, agent: session.user });
+  const subs = await db.listSubmissions({ ...filters, agent: session.user });
   res.send(adminViews.agentDashboard({ st, subs, filters, agentName: session.name, agentPhone: session.user }));
-});
+}));
 
-// fees jama/baki mark (agent — sirf apna aavedan)
-app.post('/agent/pay/:id', requireAgent, (req, res) => {
+// फीस नकद/उधार mark (agent — sirf apna aavedan)
+app.post('/agent/pay/:id', requireAgent, wrap(async (req, res) => {
   const session = getSession(req);
-  const sub = db.getById(req.params.id);
+  const sub = await db.getById(req.params.id);
   if (!sub || !sub.agent || sub.agent.phone !== (session && session.user)) {
     return res.status(403).send(views.errorPage('यह आवेदन आपका नहीं है।', '/agent'));
   }
-  db.updatePayment(sub.id, {
+  await db.updatePayment(sub.id, {
     payStatus: (req.body.payStatus || '').toString(),
     payAmount: (req.body.payAmount || '').toString(),
   });
   if (req.body.back === 'detail') return res.redirect('/agent/detail/' + req.params.id);
   res.redirect('/agent');
-});
+}));
 
-app.get('/agent/detail/:id', requireAgent, (req, res) => {
+app.get('/agent/detail/:id', requireAgent, wrap(async (req, res) => {
   const session = getSession(req);
-  const sub = db.getById(req.params.id);
+  const sub = await db.getById(req.params.id);
   if (!sub) return res.status(404).send(views.errorPage('आवेदन नहीं मिला।', '/agent'));
   if (!sub.agent || sub.agent.phone !== session.user) {
     return res.status(403).send(views.errorPage('यह आवेदन आपका नहीं है — सिर्फ अपने जमा किए आवेदन देख सकते हैं।', '/agent'));
   }
   res.send(adminViews.agentDetailPage(sub));
-});
+}));
 
 // ---------- errors ----------
 app.use((req, res) => res.status(404).send(views.errorPage('यह पेज नहीं मिला।', '/')));
@@ -361,6 +456,14 @@ app.use((err, req, res, next) => {
   res.status(500).send(views.errorPage('सर्वर में तकनीकी समस्या आई। कृपया दोबारा कोशिश करें या WhatsApp करें।', '/'));
 });
 
-app.listen(config.PORT, '0.0.0.0', () => {
-  console.log('Harshish Jan Seva running on port ' + config.PORT);
-});
+// ---------- boot ----------
+if (!IS_VERCEL) {
+  fs.mkdirSync(config.DATA_DIR, { recursive: true });
+  fs.mkdirSync(config.UPLOAD_DIR, { recursive: true });
+  app.listen(config.PORT, '0.0.0.0', () => {
+    console.log('Harshish Jan Seva running on port ' + config.PORT + ' (storage: ' + (storage.isBlob() ? 'blob' : 'local-fs') + ')');
+  });
+}
+
+// Vercel serverless ke liye export
+module.exports = app;

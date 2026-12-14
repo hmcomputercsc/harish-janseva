@@ -237,9 +237,45 @@ table.tbl tr:hover td{background:#f8fafc;}
 .doc-link{display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:var(--blue2); padding:6px 12px; border-radius:9px; font-size:13px; font-weight:600; margin:4px 6px 0 0;}
 .doc-link:hover{background:#dbeafe;}
 
+/* hero slider (yojanas rotate) */
+.hslider{position:relative; min-height:300px;}
+.hslide{position:absolute; inset:0; opacity:0; visibility:hidden; transition:opacity .7s ease, visibility .7s; display:flex; flex-direction:column; justify-content:center; z-index:1;}
+.hslide.on{opacity:1; visibility:visible; z-index:2;}
+.hslide .kicker{display:inline-block; width:fit-content; background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.3); padding:6px 14px; border-radius:99px; font-size:13px; font-weight:600; margin-bottom:14px;}
+.hslide h1{font-size:36px; line-height:1.25; margin:0 0 12px; color:#fff; max-width:660px;}
+.hslide h1 span{color:#fbbf24;}
+.hslide p{font-size:16.5px; color:#dbeafe; max-width:580px; margin-bottom:20px;}
+.hslide .acts{display:flex; gap:12px; flex-wrap:wrap;}
+.hdots{display:flex; gap:8px; justify-content:center; margin-top:16px; position:relative; z-index:3;}
+.hdots button{width:10px; height:10px; border-radius:99px; border:none; background:rgba(255,255,255,.35); cursor:pointer; padding:0; transition:.25s;}
+.hdots button.on{background:#fbbf24; width:28px;}
+.hero .chips{margin-top:18px;}
+
+/* pay badge (public + admin dono me) */
+.pay-badge{display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap;}
+.pay-badge.paid{background:#dcfce7; color:#166534;}
+.pay-badge.due{background:#fee2e2; color:#b91c1c;}
+
+/* UPI payment panel (public form) */
+.pay-panel{background:#fff7ed; border:1.5px solid #fdba74; border-radius:14px; padding:16px 18px;}
+.pay-panel h3{margin:0 0 8px; color:#9a3412; font-size:16px; display:flex; align-items:center; gap:8px;}
+.pay-panel h3 svg{width:18px; height:18px;}
+.upi-row{display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin:12px 0 14px;}
+.upi-qr{background:#fff; border:1px solid #fdba74; border-radius:12px; padding:7px; width:124px; height:124px; flex-shrink:0;}
+.upi-qr img{width:100%; height:100%; display:block;}
+.upi-id{display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:16px; font-weight:800; color:#9a3412; background:#fff; border:1.5px dashed #fdba74; border-radius:10px; padding:8px 12px;}
+.upi-id button{border:none; background:#9a3412; color:#fff; border-radius:8px; padding:6px 12px; font-size:12.5px; cursor:pointer; font-family:inherit;}
+
+/* mobile status results */
+.mres{display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:13px 16px; margin-bottom:10px; flex-wrap:wrap;}
+.mres b{color:var(--blue);}
+.mres small{color:var(--muted);}
+
 @media(max-width:640px){
   .hero h1{font-size:28px;}
   .hero{padding:40px 0 48px;}
+  .hslide h1{font-size:25px;}
+  .hslider{min-height:330px;}
   section{padding:34px 0;}
   .kv{grid-template-columns:1fr; gap:2px;}
   .kv dt{margin-top:8px;}
@@ -323,7 +359,25 @@ ${bodyHtml}
 }
 
 // ---------- home ----------
-function homePage(services) {
+function homePage(services, settings) {
+  const slides = (settings && Array.isArray(settings.heroSlides) && settings.heroSlides.length)
+    ? settings.heroSlides
+    : require('./db').DEFAULT_SLIDES;
+  const slideHtml = slides.map((sl, i) => `
+    <div class="hslide${i === 0 ? ' on' : ''}">
+      <span class="kicker">${esc(sl.badge || 'सरकारी योजना')}</span>
+      <h1>${esc(sl.title)}</h1>
+      ${sl.sub ? `<p>${esc(sl.sub)}</p>` : ''}
+      <div class="acts">
+        <a class="btn orange" href="${esc(sl.cta || '/sevayen')}">${esc(sl.ctaLabel || 'अभी आवेदन करें')}</a>
+        <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+      </div>
+    </div>`).join('');
+  const dots = slides.map((_, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" onclick="hgo(${i})" aria-label="स्लाइड ${i + 1}"></button>`).join('');
+  const slider = slides.length ? `
+    <div class="hslider" id="hslider">${slideHtml}</div>
+    ${slides.length > 1 ? `<div class="hdots" id="hdots">${dots}</div>` : ''}
+  ` : '';
   const cards = services.map((s) => `
     <div class="scard">
       ${s.badge ? `<span class="ribbon">${esc(s.badge)}</span>` : ''}
@@ -339,21 +393,37 @@ function homePage(services) {
   const body = `
 <section class="hero">
   <div class="wrap">
-    <span class="kicker">Uttar Pradesh — Online Jan Seva Kendra</span>
-    <h1>घर बैठे होगा सब <span>सरकारी काम</span></h1>
-    <p>आय, जाति, निवास प्रमाण पत्र से लेकर PAN, ई-श्रम, राशन कार्ड, GST, ITR और मुख्यमंत्री योजनाओं तक — बस घर बैठे फॉर्म भरें और दस्तावेज़ की फोटो अपलोड करें। आपका पूरा आवेदन हम तैयार कर देंगे।</p>
-    <div class="acts">
-      <a class="btn orange" href="#services">सभी सेवाएँ देखें</a>
-      <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
-    </div>
+    ${slider}
     <div class="chips">
       <span class="chip">${services.length}+ सेवाएँ</span>
       <span class="chip">घर बैठे आवेदन</span>
       <span class="chip">दस्तावेज़ की पूरी सूची</span>
       <span class="chip">स्टेटस चेक सुविधा</span>
+      <span class="chip">UPI भुगतान</span>
     </div>
   </div>
 </section>
+<script>
+(function(){
+  var sl = document.querySelectorAll('#hslider .hslide');
+  var dots = document.querySelectorAll('#hdots button');
+  if (sl.length < 2) return;
+  var i = 0, timer = null;
+  function go(n){
+    sl[i].classList.remove('on');
+    if (dots[i]) dots[i].classList.remove('on');
+    i = (n + sl.length) % sl.length;
+    sl[i].classList.add('on');
+    if (dots[i]) dots[i].classList.add('on');
+  }
+  window.hgo = function(n){
+    go(n);
+    if (timer) clearInterval(timer);
+    timer = setInterval(function(){ go(i + 1); }, 4500);
+  };
+  timer = setInterval(function(){ go(i + 1); }, 4500);
+})();
+</script>
 
 <section id="services">
   <div class="wrap">
@@ -436,8 +506,14 @@ function fieldHtml(f) {
     ${f.len ? `<small>${f.len} अंक</small>` : ''}</div>`;
 }
 
+// service fee ka number (UPI amount ke liye) — '₹5,000' -> 5000
+function feeAmount(svc) {
+  const m = String(svc.fee || '').replace(/,/g, '').match(/(\d+)/);
+  return m ? Number(m[1]) : 150;
+}
+
 // ---------- service detail + form ----------
-function serviceDetailPage(svc) {
+function serviceDetailPage(svc, session, settings) {
   const docItem = (d) => `<li><span class="ck">${I.check}</span><span>${esc(d)}</span></li>`;
   const docList = svc.areaType
     ? `
@@ -459,9 +535,32 @@ function serviceDetailPage(svc) {
     <div class="fg full upl"${areaAttr}>
       <label>${esc(o.label)} — फोटो / PDF${optNote} <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
       <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
-      <small>JPG / PNG / PDF — 5 MB तक। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
+      <small>JPG / PNG / PDF — हर फाइल 3 MB तक। सभी फाइलों का कुल 4 MB से कम रखें। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
     </div>`;
   }).join('');
+
+  // ---------- UPI payment (sirf public / bahar se — agent ya admin login ho to nahi) ----------
+  const upiId = (settings && settings.upiId) || config.DEFAULT_UPI;
+  const amt = feeAmount(svc);
+  const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(config.BRAND.en.toUpperCase())}&am=${amt}&cu=INR&tn=${encodeURIComponent('HJS ' + svc.slug)}`;
+  const qrSrc = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' + encodeURIComponent(upiUri);
+  const payBlock = session ? '' : `
+          <div class="fg full pay-panel">
+            <h3>${I.rupee} भुगतान करें — Payment (ज़रूरी)</h3>
+            <p style="font-size:14px; margin:0 0 4px;">सेवा शुल्क: <b>${esc(svc.fee)}</b> — नीचे दिए गए UPI से भुगतान करें (PhonePe / Google Pay / Paytm — कोई भी UPI ऐप)।</p>
+            <p style="font-size:13px; color:#9a3412; margin:0;">भुगतान के बाद <b>पेमेंट का स्क्रीनशॉट अपलोड करें</b> — स्क्रीनशॉट मिलने पर ही आवेदन जमा होगा।</p>
+            <div class="upi-row">
+              <div class="upi-qr"><img src="${qrSrc}" alt="UPI QR"></div>
+              <div>
+                <div style="font-size:13px; color:#7c2d12; margin-bottom:6px;">QR स्कैन करें या UPI ID कॉपी करें:</div>
+                <div class="upi-id"><span>${esc(upiId)}</span><button type="button" onclick="copyUpi('${esc(upiId)}', this)">कॉपी करें</button></div>
+                <a class="btn sm orange" style="margin-top:10px;" href="${upiUri}">UPI ऐप में खोलें</a>
+              </div>
+            </div>
+            <label style="font-size:13.5px; font-weight:600; margin-bottom:5px; display:block;">पेमेंट का स्क्रीनशॉट अपलोड करें <i> *</i></label>
+            <input type="file" name="docPay" accept="image/*,.pdf" required class="file-in">
+            <small>स्क्रीनशॉट में राशि और UPI ID साफ दिखे। JPG / PNG / PDF — 3 MB तक। भुगतान में दिक्कत हो तो WhatsApp करें।</small>
+          </div>`;
 
   const dlForms = (svc.downloadForms || []).map((f) =>
     `<a class="doc-link" href="${f.href}" download>${I.doc} ${esc(f.label)} — PDF डाउनलोड करें</a>`).join('');
@@ -524,8 +623,8 @@ function serviceDetailPage(svc) {
           ${applicantBlock}
           ${areaBlock}
           ${commons}
-          <div class="fsec">पता — Address</div>
-          ${addr}
+          ${svc.noAddress ? '' : `<div class="fsec">पता — Address</div>
+          ${addr}`}
           ${svc.extraFields.length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
           ${extraFields}
           <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents</div>
@@ -535,6 +634,7 @@ function serviceDetailPage(svc) {
             <input type="file" name="docExtra" multiple accept="image/*,.pdf" class="file-in">
             <small>Optional — बाकी दस्तावेज़ यहाँ भेजें</small>
           </div>
+          ${payBlock}
           <div class="fg full">
             <label>
               <input type="checkbox" required style="width:auto;margin-right:8px;">
@@ -553,6 +653,13 @@ function serviceDetailPage(svc) {
 (function(){
   var f = document.getElementById('applyForm');
   if(!f) return;
+  window.copyUpi = function(v, btn){
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(v).then(function(){ btn.textContent = 'कॉपी हो गया ✓'; setTimeout(function(){ btn.textContent = 'कॉपी करें'; }, 2500); });
+    } else {
+      var t = document.createElement('input'); t.value = v; document.body.appendChild(t); t.select(); document.execCommand('copy'); document.body.removeChild(t); btn.textContent = 'कॉपी हो गया ✓';
+    }
+  };
   // नाबालिग/वयस्क label switch
   var radios = f.querySelectorAll('[name=applicant_type]');
   if(radios.length){
@@ -587,6 +694,9 @@ function serviceDetailPage(svc) {
   }
   f.addEventListener('submit', function(e){
   var f = this;
+  var total = 0;
+  f.querySelectorAll('input[type=file]').forEach(function(inp){ Array.prototype.forEach.call(inp.files, function(x){ total += x.size; }); });
+  if (total > 4 * 1024 * 1024){ e.preventDefault(); alert('सभी फाइलों का कुल आकार 4 MB से ज़्यादा है। कुछ फाइलें छोटी करें या बाद में WhatsApp पर भेजें।'); return; }
   var mob = f.querySelector('[name=mobile]');
   if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
   var ad = f.querySelector('[name=aadhaar]');
@@ -602,19 +712,40 @@ function serviceDetailPage(svc) {
 }
 
 // ---------- status page ----------
-function statusPage(result, receiptQ) {
+function statusPage(result, receiptQ, mobileList) {
   let card = `
   <div class="status-card">
     <h2 style="font-size:20px;color:var(--blue);text-align:center;margin-bottom:6px;">फॉर्म स्टेटस चेक करें</h2>
-    <p style="text-align:center;color:var(--muted);font-size:14px;margin-bottom:18px;">आवेदन जमा करते समय मिला <b>रसीद नंबर (Receipt No.)</b> डालें — जैसे HJS-2601-0001</p>
+    <p style="text-align:center;color:var(--muted);font-size:14px;margin-bottom:18px;">आवेदन के समय मिला <b>रसीद नंबर (HJS-XXXX-XXXX)</b> या आवेदक का <b>मोबाइल नंबर</b> डालें</p>
     <form method="GET" action="/status" class="searchbox">
-      <input type="text" name="receipt" placeholder="HJS-XXXX-XXXX" value="${esc(receiptQ || '')}" required>
+      <input type="text" name="receipt" placeholder="HJS-XXXX-XXXX या 10 अंक का मोबाइल" value="${esc(receiptQ || '')}" required>
       <button class="btn" type="submit">चेक करें</button>
     </form>
   </div>`;
 
-  if (receiptQ && !result) {
-    card += `<div class="status-card" style="margin-top:16px;"><div class="err" style="margin:0;">रसीद नंबर "<b>${esc(receiptQ)}</b>" से कोई आवेदन नहीं मिला। नंबर फिर से जाँच लें या WhatsApp पर संपर्क करें।</div></div>`;
+  // मोबाइल नंबर से खोज — उस नंबर के सभी आवेदन दिखेंगे
+  if (mobileList && mobileList.length) {
+    const rows = mobileList.map((s) => `
+      <div class="mres">
+        <div>
+          <b>${esc(s.receipt)}</b> — ${esc(s.serviceName)}
+          <br><small>${esc(s.fields.name || '')} · जमा: ${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          ${badge(s.status)}
+          ${s.payStatus === 'nakad' ? '<span class="pay-badge paid">नकद</span>' : '<span class="pay-badge due">उधार</span>'}
+          <a class="btn sm out" href="/receipt/${encodeURIComponent(s.receipt)}">रसीद देखें</a>
+        </div>
+      </div>`).join('');
+    card += `
+  <div class="status-card" style="margin-top:16px;">
+    <h2 style="font-size:17px;color:var(--blue);margin-bottom:10px;">मोबाइल ${esc(receiptQ)} से जुड़े ${mobileList.length} आवेदन मिले</h2>
+    ${rows}
+  </div>`;
+  }
+
+  if (receiptQ && !result && !(mobileList && mobileList.length)) {
+    card += `<div class="status-card" style="margin-top:16px;"><div class="err" style="margin:0;">"<b>${esc(receiptQ)}</b>" से कोई आवेदन नहीं मिला। नंबर फिर से जाँच लें (रसीद नंबर या 10 अंक का मोबाइल) या WhatsApp पर संपर्क करें।</div></div>`;
   }
 
   if (result) {
@@ -651,6 +782,7 @@ function statusPage(result, receiptQ) {
       <dt>आवेदक का नाम</dt><dd>${esc(result.fields.name)}</dd>
       <dt>मोबाइल</dt><dd>${esc(result.fields.mobile)}</dd>
       <dt>जमा तिथि</dt><dd>${new Date(result.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+      <dt>फीस</dt><dd>${result.payStatus === 'nakad' ? 'नकद — भुगतान प्राप्त' : 'उधार'}</dd>
       <dt>दस्तावेज़</dt><dd>${(result.docs || []).length} फाइल अपलोड हुई</dd>
     </dl>
     ${timeline}
@@ -691,6 +823,7 @@ function receiptPage(sub) {
       <dt>आवेदक का नाम</dt><dd>${esc(sub.fields.name)}</dd>
       <dt>मोबाइल</dt><dd>${esc(sub.fields.mobile)}</dd>
       <dt>जमा तिथि</dt><dd>${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+      <dt>फीस</dt><dd>${sub.payStatus === 'nakad' ? 'नकद — भुगतान प्राप्त ✓' : 'उधार (दुकान से तय करें)'}</dd>
     </dl>
     ${svcFields ? `<h3 style="font-size:15px;margin-bottom:6px;">आवेदन की जानकारी</h3>${svcFields}` : ''}
     <h3 style="font-size:15px;margin:16px 0 6px;">अपलोड किए गए दस्तावेज़</h3>
