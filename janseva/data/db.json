@@ -1,41 +1,4 @@
 {
-  "submissions": [
-    {
-      "id": "s1797236813140419",
-      "receipt": "HJS-2612-0001",
-      "serviceSlug": "pan-card",
-      "serviceName": "PAN कार्ड",
-      "fields": {
-        "name": "रामू यादव",
-        "mobile": "9998887776",
-        "father": "श्यामू यादव",
-        "dob": "1990-05-12",
-        "aadhaar": "123456789012",
-        "village": "रामपुर",
-        "block": "रामपुर",
-        "district": "लखनऊ",
-        "state": "उत्तर प्रदेश",
-        "pincode": "226001",
-        "apply_type": "नया PAN कार्ड",
-        "old_pan": "",
-        "correction_in": ""
-      },
-      "docs": [
-        {
-          "label": "आधार कार्ड",
-          "filename": "1797236813138-4xp6j8.png",
-          "original": "testdoc.png",
-          "size": 392
-        }
-      ],
-      "agent": {
-        "phone": "9643657574",
-        "name": "एजेंट — 9643657574"
-      },
-      "status": "approval_pending",
-      "createdAt": "2026-12-14T08:26:53.140Z",
-      "updatedAt": "2026-12-14T08:26:53.140Z"
-    }
-  ],
-  "counter": 1
+  "submissions": [],
+  "counter": 3
 }

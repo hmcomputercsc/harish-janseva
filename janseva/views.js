@@ -438,13 +438,30 @@ function fieldHtml(f) {
 
 // ---------- service detail + form ----------
 function serviceDetailPage(svc) {
-  const docList = svc.docs.map((d) => `<li><span class="ck">${I.check}</span><span>${esc(d)}</span></li>`).join('');
-  const uploads = svc.docUploads.map((label, i) => `
-    <div class="fg full">
-      <label>${esc(label)} — फोटो / PDF <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
+  const docItem = (d) => `<li><span class="ck">${I.check}</span><span>${esc(d)}</span></li>`;
+  const docList = svc.areaType
+    ? `
+      <div style="background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:12px; padding:12px 14px; margin-bottom:12px;">
+        <b style="color:#166534; display:block; margin-bottom:8px;">ग्रामीण आवेदक के लिए (Village)</b>
+        <ul class="dlist" style="margin:0;">${svc.docsRural.map(docItem).join('')}</ul>
+      </div>
+      <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:12px; padding:12px 14px;">
+        <b style="color:#1d4ed8; display:block; margin-bottom:8px;">शहरी आवेदक के लिए (City / Town)</b>
+        <ul class="dlist" style="margin:0;">${svc.docsUrban.map(docItem).join('')}</ul>
+      </div>`
+    : svc.docs.map(docItem).join('');
+
+  const uploads = svc.docUploads.map((d, i) => {
+    const o = typeof d === 'string' ? { label: d } : d;
+    const areaAttr = o.area ? ` data-area="${o.area}"` : '';
+    const optNote = o.optional ? ' <i style="color:var(--muted);font-weight:500">(वैकल्पिक — हो तो दें)</i>' : '';
+    return `
+    <div class="fg full upl"${areaAttr}>
+      <label>${esc(o.label)} — फोटो / PDF${optNote} <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
       <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
       <small>JPG / PNG / PDF — 5 MB तक। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   const dlForms = (svc.downloadForms || []).map((f) =>
     `<a class="doc-link" href="${f.href}" download>${I.doc} ${esc(f.label)} — PDF डाउनलोड करें</a>`).join('');
@@ -460,6 +477,17 @@ function serviceDetailPage(svc) {
             <small id="minorNote" style="display:none; background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:8px 10px; border-radius:9px; margin-top:8px; font-size:12.5px;">
               <b>नाबालिग (18 वर्ष से कम):</b> पिता/अभिभावक ही आवेदक होते हैं — नीचे पिता का आधार नंबर और मोबाइल भरें। नाम में नाबालिग का नाम लिखें — प्रमाण पत्र नाबालिग के नाम पर बनेगा।
             </small>
+          </div>` : '';
+
+  // आय/जाति/मूल निवास: ग्रामीण vs शहरी — दस्तावेज़ क्षेत्र के हिसाब से
+  const areaBlock = svc.areaType ? `
+          <div class="fg full" style="background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:12px; padding:12px 14px;">
+            <label style="margin-bottom:8px;">आप ग्रामीण हैं या शहरी? <i> *</i></label>
+            <div style="display:flex; gap:20px; flex-wrap:wrap; font-size:15px; font-weight:600;">
+              <label style="display:flex; align-items:center; gap:7px; margin:0;"><input type="radio" name="area" value="rural" checked style="width:auto;"> ग्रामीण (गाँव)</label>
+              <label style="display:flex; align-items:center; gap:7px; margin:0;"><input type="radio" name="area" value="urban" style="width:auto;"> शहरी (नगर/कस्बा)</label>
+            </div>
+            <small style="display:block; margin-top:8px; font-size:12.5px; color:var(--muted);">क्षेत्र चुनने पर उसी हिसाब से दस्तावेज़ अपलोड की जगह नीचे दिखेगी — ग्रामीण: प्रधान लेटर / पुराना निवास / राशन कार्ड (कोई एक), शहरी: मेयर/नगर पालिका लेटर (+ राशन कार्ड वैकल्पिक)।</small>
           </div>` : '';
 
   const extraFields = svc.extraFields.map(fieldHtml).join('');
@@ -494,6 +522,7 @@ function serviceDetailPage(svc) {
         <div class="form-grid">
           <div class="fsec">व्यक्तिगत जानकारी — Personal Details</div>
           ${applicantBlock}
+          ${areaBlock}
           ${commons}
           <div class="fsec">पता — Address</div>
           ${addr}
@@ -543,6 +572,18 @@ function serviceDetailPage(svc) {
       if(note) note.style.display = (m === 'minor') ? 'block' : 'none';
     }
     radios.forEach(function(r){ r.addEventListener('change', function(){ setMode(r.value); }); });
+  }
+  // ग्रामीण/शहरी — अपलोड की जगह क्षेत्र के हिसाब से दिखे
+  var areaRadios = f.querySelectorAll('[name=area]');
+  if(areaRadios.length){
+    function setArea(v){
+      f.querySelectorAll('.upl[data-area]').forEach(function(el){
+        el.style.display = (el.getAttribute('data-area') === v) ? '' : 'none';
+      });
+    }
+    areaRadios.forEach(function(r){ r.addEventListener('change', function(){ setArea(r.value); }); });
+    var chk = f.querySelector('[name=area]:checked');
+    setArea(chk ? chk.value : 'rural');
   }
   f.addEventListener('submit', function(e){
   var f = this;
@@ -673,6 +714,7 @@ function receiptPage(sub) {
 const LABELS = {};
 [...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
 LABELS.applicant_type = 'आवेदन प्रकार';
+LABELS.area = 'क्षेत्र (ग्रामीण/शहरी)';
 function fieldLabel(k) {
   return LABELS[k] || k
     .replace(/_/g, ' ')

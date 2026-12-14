@@ -160,6 +160,10 @@ app.post('/api/apply/:slug', (req, res) => {
     if (svc.applicantType) {
       fields.applicant_type = (req.body.applicant_type || 'adult') === 'minor' ? 'नाबालिग (पिता आवेदक)' : 'वयस्क (स्वयं)';
     }
+    // आय/जाति/मूल निवास: ग्रामीण vs शहरी (दस्तावेज़ इसी हिसाब से)
+    if (svc.areaType) {
+      fields.area = (req.body.area || 'rural') === 'urban' ? 'शहरी (नगर/कस्बा)' : 'ग्रामीण (गाँव)';
+    }
 
     // validation
     const problems = [];
@@ -174,11 +178,12 @@ app.post('/api/apply/:slug', (req, res) => {
       return res.status(400).send(views.errorPage('कृपया ये सुधार करें: ' + problems.join('; '), '/seva/' + svc.slug));
     }
 
-    // collect docs
+    // collect docs (docUploads में plain string या {label, area} object दोनों हो सकते हैं)
     const docs = [];
-    svc.docUploads.forEach((label, i) => {
+    svc.docUploads.forEach((d, i) => {
+      const o = typeof d === 'string' ? { label: d } : d;
       (req.files && req.files['doc' + i] ? req.files['doc' + i] : []).forEach((f) => {
-        docs.push({ label, filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
+        docs.push({ label: o.label, filename: f.filename, original: f.originalname.slice(0, 80), size: f.size });
       });
     });
     (req.files && req.files.docExtra ? req.files.docExtra : []).forEach((f) => {
@@ -216,6 +221,7 @@ app.get('/admin', requireAdmin, (req, res) => {
   const filters = {
     service: (req.query.service || '').toString(),
     status: (req.query.status || '').toString(),
+    pay: (req.query.pay || '').toString(),
     q: (req.query.q || '').toString().trim(),
   };
   const subs = db.listSubmissions(filters);
@@ -242,6 +248,18 @@ app.post('/admin/status/:id', requireAdmin, (req, res) => {
   res.redirect('/admin');
 });
 
+// fees jama/baki mark (super admin)
+app.post('/admin/pay/:id', requireAdmin, (req, res) => {
+  if (db.getById(req.params.id)) {
+    db.updatePayment(req.params.id, {
+      payStatus: (req.body.payStatus || '').toString(),
+      payAmount: (req.body.payAmount || '').toString(),
+    });
+  }
+  if (req.body.back === 'detail') return res.redirect('/admin/detail/' + req.params.id);
+  res.redirect('/admin');
+});
+
 app.post('/admin/delete/:id', requireAdmin, (req, res) => {
   db.deleteSubmission(req.params.id);
   res.redirect('/admin');
@@ -260,8 +278,9 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
   [...commonFields, ...addressFields].forEach((f) => addF(f.name));
   services.forEach((s) => s.extraFields.forEach((f) => addF(f.name)));
   if (!allFieldNames.includes('applicant_type')) allFieldNames.push('applicant_type');
+  if (!allFieldNames.includes('area')) allFieldNames.push('area');
 
-  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Submitted By', 'Agent', 'Fees']
+  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Submitted By', 'Agent', 'Fees', 'फीस स्थिति', 'फीस राशि (₹)']
     .concat(allFieldNames.map(fieldLabelSafe)).concat(['Documents']);
   const rows = subs.map((s) => {
     const svc = services.find((x) => x.slug === s.serviceSlug);
@@ -273,6 +292,8 @@ app.get('/admin/export.csv', requireAdmin, (req, res) => {
       s.agent ? 'एजेंट' : 'Customer/स्वयं',
       s.agent ? s.agent.phone : '',
       svc ? svc.fee : '',
+      s.payStatus === 'paid' ? 'जमा' : 'बाकी',
+      s.payAmount || '',
     ].concat(allFieldNames.map((n) => s.fields[n] || '')).concat([(s.docs || []).map((d) => d.label).join(' | ')]);
   });
   const esc2 = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -286,6 +307,7 @@ function fieldLabelSafe(k) {
   const all = [...commonFields, ...addressFields].find((f) => f.name === k);
   if (all) return all.label;
   if (k === 'applicant_type') return 'आवेदन प्रकार (वयस्क/नाबालिग)';
+  if (k === 'area') return 'क्षेत्र (ग्रामीण/शहरी)';
   for (const s of services) {
     const f = s.extraFields.find((x) => x.name === k);
     if (f) return f.label;
@@ -300,10 +322,26 @@ app.get('/agent', requireAgent, (req, res) => {
   const filters = {
     service: (req.query.service || '').toString(),
     status: (req.query.status || '').toString(),
+    pay: (req.query.pay || '').toString(),
     q: (req.query.q || '').toString().trim(),
   };
   const subs = db.listSubmissions({ ...filters, agent: session.user });
   res.send(adminViews.agentDashboard({ st, subs, filters, agentName: session.name, agentPhone: session.user }));
+});
+
+// fees jama/baki mark (agent — sirf apna aavedan)
+app.post('/agent/pay/:id', requireAgent, (req, res) => {
+  const session = getSession(req);
+  const sub = db.getById(req.params.id);
+  if (!sub || !sub.agent || sub.agent.phone !== (session && session.user)) {
+    return res.status(403).send(views.errorPage('यह आवेदन आपका नहीं है।', '/agent'));
+  }
+  db.updatePayment(sub.id, {
+    payStatus: (req.body.payStatus || '').toString(),
+    payAmount: (req.body.payAmount || '').toString(),
+  });
+  if (req.body.back === 'detail') return res.redirect('/agent/detail/' + req.params.id);
+  res.redirect('/agent');
 });
 
 app.get('/agent/detail/:id', requireAgent, (req, res) => {

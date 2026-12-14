@@ -13,8 +13,37 @@ services.forEach((s) => (svcBySlug[s.slug] = s));
 const LABELS = {};
 [...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
 LABELS.applicant_type = 'आवेदन प्रकार';
+LABELS.area = 'क्षेत्र (ग्रामीण/शहरी)';
 function fieldLabel(k) {
   return LABELS[k] || k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// ---------- फीस जमा/बाकी (payment tracking) ----------
+function payBadge(sub) {
+  const paid = sub.payStatus === 'paid';
+  const amt = sub.payAmount ? ' · ₹' + esc(sub.payAmount) : '';
+  return paid
+    ? `<span class="pay-badge paid">जमा${amt}</span>`
+    : `<span class="pay-badge due">बाकी${amt}</span>`;
+}
+
+function payBox(sub, action) {
+  const paid = sub.payStatus === 'paid';
+  return `
+    <div class="pay-box ${paid ? 'paid' : 'due'}">
+      <h2 style="margin-bottom:8px;">${I.rupee} फीस / Payment</h2>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+        ${paid ? '<span class="pay-badge paid">फीस जमा हो गई</span>' : '<span class="pay-badge due">फीस जमा बाकी है</span>'}
+        ${sub.payAmount ? `<b style="font-size:16px;">₹${esc(sub.payAmount)}</b>` : ''}
+      </div>
+      <form method="POST" action="${action}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="hidden" name="back" value="detail">
+        <input type="number" name="payAmount" min="0" step="1" placeholder="जमा राशि (₹)" value="${esc(sub.payAmount || '')}" style="width:170px; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;">
+        <button class="btn sm" style="background:var(--green)" name="payStatus" value="paid" type="submit">फीस जमा — Mark Paid</button>
+        <button class="btn sm danger" name="payStatus" value="pending" type="submit">फीस बाकी</button>
+      </form>
+      <small style="color:var(--muted); display:block; margin-top:7px;">ग्राहक से फीस लेने के बाद "फीस जमा" दबाएँ। राशि भरना optional है — डालने पर रिकॉर्ड में ₹ दिखेगा।</small>
+    </div>`;
 }
 
 const adminCss = `
@@ -26,6 +55,13 @@ const adminCss = `
 .reject-row{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
 .reject-row input{flex:1; min-width:200px; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
 .agent-tag{display:inline-block; background:#eff6ff; color:var(--blue2); font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:99px;}
+.pay-badge{display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap;}
+.pay-badge.paid{background:#dcfce7; color:#166534;}
+.pay-badge.due{background:#fee2e2; color:#b91c1c;}
+.pay-box{border:1.5px solid var(--line); border-radius:14px; padding:14px 16px; margin-top:14px; background:#fffbeb;}
+.pay-box.paid{background:#f0fdf4;}
+.pay-box h2{color:#92400e !important;}
+.pay-box.paid h2{color:#166534 !important;}
 `;
 
 function shell(title, body) {
@@ -94,6 +130,7 @@ function adminDashboard({ st, subs, filters }) {
       <td>${agentTag(s)}</td>
       <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
       <td>${badge(s.status)}</td>
+      <td>${payBadge(s)}</td>
       <td>${(s.docs || []).length} फाइल</td>
       <td style="white-space:nowrap;">
         ${approveBtn}<a class="btn sm out" href="/admin/detail/${s.id}">देखें</a>
@@ -106,6 +143,11 @@ function adminDashboard({ st, subs, filters }) {
   const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
     services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
   ).join('');
+  const payOptions = [
+    ['', 'सभी फीस'],
+    ['pending', 'फीस बाकी'],
+    ['paid', 'फीस जमा'],
+  ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
 
   const body = `
 <div class="adm-wrap">
@@ -129,11 +171,13 @@ function adminDashboard({ st, subs, filters }) {
     <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
     <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
     <div class="stat red"><b>${st.cancelled}</b><span>रद्द</span></div>
+    <div class="stat amber"><b>${st.pay_pending}</b><span>फीस जमा बाकी</span></div>
   </div>
 
   <form method="GET" action="/admin" class="filters">
     <select name="service">${svcOptions}</select>
     <select name="status">${statusOptions}</select>
+    <select name="pay">${payOptions}</select>
     <input type="text" name="q" placeholder="नाम / मोबाइल / रसीद नंबर खोजें" value="${esc(filters.q || '')}">
     <button class="btn sm" type="submit">खोजें</button>
     <a class="btn sm out" href="/admin">साफ़ करें</a>
@@ -141,8 +185,8 @@ function adminDashboard({ st, subs, filters }) {
 
   <div class="table-scroll">
   <table class="tbl">
-    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>किसने भेजा</th><th>बात करें</th><th>Status</th><th>Docs</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer या एजेंट फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
+    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>किसने भेजा</th><th>बात करें</th><th>Status</th><th>फीस</th><th>Docs</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer या एजेंट फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
   </table>
   </div>
 </div>`;
@@ -159,6 +203,7 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
       <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small></td>
       <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
       <td>${badge(s.status)}${s.status === 'rejected' && s.rejectedReason ? `<br><small style="color:#b91c1c">कारण: ${esc(s.rejectedReason)}</small>` : ''}</td>
+      <td>${payBadge(s)}</td>
       <td>${(s.docs || []).length} फाइल</td>
       <td><a class="btn sm out" href="/agent/detail/${s.id}">देखें</a></td>
     </tr>`;
@@ -169,6 +214,11 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
   const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
     services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
   ).join('');
+  const payOptions = [
+    ['', 'सभी फीस'],
+    ['pending', 'फीस बाकी'],
+    ['paid', 'फीस जमा'],
+  ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
 
   const body = `
 <div class="adm-wrap">
@@ -190,11 +240,13 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
     <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
     <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
     <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
+    <div class="stat amber"><b>${st.pay_pending}</b><span>फीस जमा बाकी</span></div>
   </div>
 
   <form method="GET" action="/agent" class="filters">
     <select name="service">${svcOptions}</select>
     <select name="status">${statusOptions}</select>
+    <select name="pay">${payOptions}</select>
     <input type="text" name="q" placeholder="नाम / मोबाइल / रसीद नंबर खोजें" value="${esc(filters.q || '')}">
     <button class="btn sm" type="submit">खोजें</button>
     <a class="btn sm out" href="/agent">साफ़ करें</a>
@@ -202,8 +254,8 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
 
   <div class="table-scroll">
   <table class="tbl">
-    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>Docs</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
+    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>फीस</th><th>Docs</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
   </table>
   </div>
 </div>`;
@@ -290,6 +342,7 @@ function adminDetailPage(sub) {
       <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
       ${detailDocs(sub)}
       ${approveBox}
+      ${payBox(sub, '/admin/pay/' + sub.id)}
       <div style="border-top:1.5px solid var(--line); margin-top:16px; padding-top:14px;">
         <h2 style="margin-bottom:10px;">Status बदलें</h2>
         ${statusBtns || '<small style="color:var(--muted)">पहले Approve/Reject करें</small>'}
@@ -336,6 +389,7 @@ function agentDetailPage(sub) {
     <div class="panel">
       <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
       ${detailDocs(sub)}
+      ${payBox(sub, '/agent/pay/' + sub.id)}
     </div>
     <div class="panel">
       <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>

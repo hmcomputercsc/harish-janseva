@@ -45,6 +45,9 @@ function createSubmission({ serviceSlug, serviceName, fields, docs, agent }) {
     // agent ne submit kiya -> pehle super admin ki approval chahiye
     agent: agent ? { phone: agent.phone, name: agent.name || '' } : null,
     status: agent ? 'approval_pending' : 'pending',
+    // fees jama/baki tracking (agent/admin mark karega)
+    payStatus: 'pending',   // 'pending' = जमा बाकी | 'paid' = जमा हो गई
+    payAmount: '',          // जमा की गई राशि (₹) — optional
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -63,12 +66,14 @@ function getById(id) {
   return db.submissions.find((s) => s.id === id) || null;
 }
 
-function listSubmissions({ service, status, q, agent, limit = 200 } = {}) {
+function listSubmissions({ service, status, q, agent, pay, limit = 200 } = {}) {
   const db = load();
   let list = db.submissions.slice().reverse(); // newest first
   if (service) list = list.filter((s) => s.serviceSlug === service);
   if (status) list = list.filter((s) => s.status === status);
   if (agent) list = list.filter((s) => s.agent && s.agent.phone === agent);
+  if (pay === 'paid') list = list.filter((s) => s.payStatus === 'paid');
+  if (pay === 'pending') list = list.filter((s) => s.payStatus !== 'paid');
   if (q) {
     const t = q.toLowerCase();
     list = list.filter(
@@ -86,6 +91,18 @@ function updateStatus(id, status) {
   const sub = db.submissions.find((s) => s.id === id);
   if (!sub) return null;
   sub.status = status;
+  sub.updatedAt = new Date().toISOString();
+  save(db);
+  return sub;
+}
+
+// fees jama/baki update (agent ya admin)
+function updatePayment(id, { payStatus, payAmount } = {}) {
+  const db = load();
+  const sub = db.submissions.find((s) => s.id === id);
+  if (!sub) return null;
+  if (payStatus === 'paid' || payStatus === 'pending') sub.payStatus = payStatus;
+  sub.payAmount = (payAmount || '').toString().replace(/[^\d]/g, '').slice(0, 7);
   sub.updatedAt = new Date().toISOString();
   save(db);
   return sub;
@@ -143,6 +160,7 @@ function stats(agent) {
     completed: bySt('completed'),
     rejected: bySt('rejected'),
     cancelled: bySt('cancelled'),
+    pay_pending: list.filter((s) => s.payStatus !== 'paid').length,
   };
 }
 
@@ -153,6 +171,7 @@ module.exports = {
   getById,
   listSubmissions,
   updateStatus,
+  updatePayment,
   approveSubmission,
   rejectSubmission,
   deleteSubmission,
