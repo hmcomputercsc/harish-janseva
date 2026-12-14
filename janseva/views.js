@@ -1,0 +1,632 @@
+// ============================================================
+//  Customer-facing pages (Hindi + English mix)
+// ============================================================
+const config = require('./config');
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// ---------- SVG icons ----------
+const I = {
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+  idcard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="11" r="2"/><path d="M6 16c.5-1.5 3.5-1.5 4 0"/><line x1="14" y1="10" x2="19" y2="10"/><line x1="14" y1="14" x2="19" y2="14"/></svg>',
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
+  briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2h16v20l-3-2-2.5 2L12 20l-2.5 2L7 20l-3 2z"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg>',
+  rupee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 8h12"/><path d="M6 13l8.5 0a3.5 3.5 0 0 1 0 8L6 21l0 0"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>',
+  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
+};
+
+const STATUS = {
+  pending:   { label: 'स्वीकार हुआ — Pending', cls: 'st-pending' },
+  processing:{ label: 'प्रक्रिया में — Processing', cls: 'st-processing' },
+  completed: { label: 'पूर्ण हुआ — Completed', cls: 'st-completed' },
+  cancelled: { label: 'रद्द — Cancelled', cls: 'st-cancelled' },
+};
+function badge(st) {
+  const s = STATUS[st] || STATUS.pending;
+  return `<span class="badge ${s.cls}">${s.label}</span>`;
+}
+
+// ---------- CSS ----------
+const css = `
+:root{
+  --blue:#1e40af; --blue2:#2563eb; --saffron:#f59e0b; --wa:#25d366;
+  --bg:#f4f6fb; --card:#ffffff; --text:#1f2937; --muted:#64748b;
+  --line:#e2e8f0; --red:#dc2626; --green:#16a34a;
+}
+*{box-sizing:border-box; margin:0; padding:0;}
+html{scroll-behavior:smooth;}
+body{font-family:'Noto Sans Devanagari','Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.6;}
+.wrap{max-width:1100px; margin:0 auto; padding:0 16px;}
+a{color:var(--blue2); text-decoration:none;}
+img{max-width:100%;}
+
+/* header */
+.topbar{background:#0f2a6b; color:#dbeafe; font-size:13px; padding:7px 0;}
+.topbar .wrap{display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;}
+.topbar a{color:#fff; display:inline-flex; align-items:center; gap:6px;}
+.topbar svg{width:14px; height:14px;}
+header.site{background:#fff; box-shadow:0 2px 10px rgba(15,42,107,.08); position:sticky; top:0; z-index:50;}
+header.site .wrap{display:flex; align-items:center; justify-content:space-between; padding:12px 16px; flex-wrap:wrap; gap:10px;}
+.brand{display:flex; align-items:center; gap:12px;}
+.brand .logo{width:48px; height:48px; border-radius:12px; background:linear-gradient(135deg,var(--blue),var(--saffron)); color:#fff; display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:700; flex-shrink:0;}
+.brand b{font-size:20px; color:var(--blue); display:block; line-height:1.2;}
+.brand small{color:var(--muted); font-size:12px; letter-spacing:.5px;}
+nav.main{display:flex; gap:4px; flex-wrap:wrap;}
+nav.main a{padding:8px 14px; border-radius:10px; color:#334155; font-weight:600; font-size:15px;}
+nav.main a:hover, nav.main a.on{background:#eff6ff; color:var(--blue);}
+.btn{display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--blue2); color:#fff; border:none; padding:11px 22px; border-radius:12px; font-size:15px; font-weight:600; cursor:pointer; font-family:inherit; transition:.2s;}
+.btn:hover{background:var(--blue);}
+.btn.wa{background:var(--wa);} .btn.wa:hover{background:#1da851;}
+.btn.orange{background:var(--saffron);} .btn.orange:hover{background:#d97706;}
+.btn.out{background:#fff; color:var(--blue2); border:2px solid var(--blue2);}
+.btn.out:hover{background:#eff6ff;}
+.btn svg{width:18px; height:18px;}
+.btn.sm{padding:7px 14px; font-size:13px; border-radius:9px;}
+.btn.danger{background:var(--red);} .btn.danger:hover{background:#b91c1c;}
+
+/* hero */
+.hero{background:linear-gradient(135deg,#0f2a6b 0%,#1e40af 55%,#2563eb 100%); color:#fff; padding:56px 0 64px; position:relative; overflow:hidden;}
+.hero:after{content:''; position:absolute; right:-90px; top:-90px; width:320px; height:320px; border-radius:50%; background:rgba(255,255,255,.07);}
+.hero:before{content:''; position:absolute; left:-60px; bottom:-120px; width:260px; height:260px; border-radius:50%; background:rgba(245,158,11,.15);}
+.hero .wrap{position:relative; z-index:2;}
+.hero .kicker{display:inline-block; background:rgba(255,255,255,.15); border:1px solid rgba(255,255,255,.3); padding:6px 14px; border-radius:99px; font-size:13px; font-weight:600; margin-bottom:16px;}
+.hero h1{font-size:38px; line-height:1.25; margin-bottom:12px;}
+.hero h1 span{color:#fbbf24;}
+.hero p{font-size:17px; color:#dbeafe; max-width:560px; margin-bottom:24px;}
+.hero .acts{display:flex; gap:12px; flex-wrap:wrap;}
+.hero .chips{display:flex; gap:10px; margin-top:28px; flex-wrap:wrap;}
+.chip{background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); padding:8px 16px; border-radius:12px; font-size:14px; font-weight:600;}
+
+/* sections */
+section{padding:48px 0;}
+.sec-h{text-align:center; margin-bottom:30px;}
+.sec-h h2{font-size:28px; color:var(--blue); margin-bottom:6px;}
+.sec-h p{color:var(--muted); font-size:15px;}
+
+/* service cards */
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(255px,1fr)); gap:16px;}
+.scard{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; display:flex; flex-direction:column; gap:10px; transition:.2s; position:relative;}
+.scard:hover{transform:translateY(-3px); box-shadow:0 10px 24px rgba(30,64,175,.12); border-color:#bfdbfe;}
+.scard .ic{width:46px; height:46px; border-radius:12px; display:flex; align-items:center; justify-content:center; color:#fff;}
+.scard .ic svg{width:24px; height:24px;}
+.scard h3{font-size:17px; color:var(--text);}
+.scard .en{font-size:12px; color:var(--muted); margin-top:-8px;}
+.scard p{font-size:13.5px; color:var(--muted); flex:1;}
+.scard .fee{font-size:13px; font-weight:700; color:var(--green);}
+.scard .ribbon{position:absolute; top:14px; right:14px; background:#fee2e2; color:#b91c1c; font-size:11px; font-weight:700; padding:4px 10px; border-radius:99px;}
+
+/* steps */
+.steps{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px;}
+.step{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; text-align:center;}
+.step .no{width:44px; height:44px; border-radius:50%; background:#eff6ff; color:var(--blue2); font-weight:800; font-size:19px; display:flex; align-items:center; justify-content:center; margin:0 auto 12px;}
+.step h3{font-size:16px; margin-bottom:6px;}
+.step p{font-size:13.5px; color:var(--muted);}
+
+/* features */
+.feats{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px;}
+.feat{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px;}
+.feat .fi{width:40px; height:40px; border-radius:10px; background:#fef3c7; color:#b45309; display:flex; align-items:center; justify-content:center; margin-bottom:10px;}
+.feat .fi svg{width:20px; height:20px;}
+.feat h3{font-size:15.5px; margin-bottom:4px;}
+.feat p{font-size:13.5px; color:var(--muted);}
+
+/* contact */
+.contact{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px; display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:16px;}
+.cbox{display:flex; gap:12px; align-items:flex-start;}
+.cbox .ci{width:42px; height:42px; border-radius:12px; background:#eff6ff; color:var(--blue2); display:flex; align-items:center; justify-content:center; flex-shrink:0;}
+.cbox .ci svg{width:20px; height:20px;}
+.cbox b{display:block; font-size:14px;}
+.cbox span{color:var(--muted); font-size:14px;}
+
+/* service detail */
+.crumbs{font-size:13px; color:var(--muted); padding:16px 0 0;}
+.crumbs a{color:var(--muted);}
+.svc-head{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:24px; margin:16px 0; display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap;}
+.svc-head .ic{width:60px; height:60px; border-radius:14px; display:flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0;}
+.svc-head .ic svg{width:30px; height:30px;}
+.svc-head h1{font-size:24px; color:var(--blue);}
+.svc-head .en{color:var(--muted); font-size:14px;}
+.svc-head p{margin-top:8px; font-size:14.5px; color:#475569; max-width:640px;}
+.fee-tag{margin-left:auto; text-align:center; background:#f0fdf4; border:1px solid #bbf7d0; color:var(--green); border-radius:14px; padding:10px 18px;}
+.fee-tag b{font-size:22px; display:block;}
+.fee-tag small{font-size:11.5px; color:var(--muted);}
+.note{background:#fffbeb; border:1px solid #fde68a; color:#92400e; padding:12px 16px; border-radius:12px; font-size:14px; margin-bottom:16px;}
+.cols{display:grid; grid-template-columns:1fr 1.4fr; gap:18px; align-items:start;}
+@media(max-width:860px){ .cols{grid-template-columns:1fr;} }
+.panel{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:22px;}
+.panel h2{font-size:18px; color:var(--blue); margin-bottom:14px; display:flex; align-items:center; gap:8px;}
+.dlist{list-style:none;}
+.dlist li{display:flex; gap:10px; padding:9px 0; border-bottom:1px dashed var(--line); font-size:14.5px; align-items:flex-start;}
+.dlist li:last-child{border:none;}
+.dlist .ck{color:var(--green); flex-shrink:0; margin-top:3px;}
+.dlist .ck svg{width:16px; height:16px; display:block;}
+.dlist small{display:block; color:var(--muted); font-size:12px;}
+
+/* forms */
+.form-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+@media(max-width:640px){ .form-grid{grid-template-columns:1fr;} }
+.fg label{display:block; font-size:13.5px; font-weight:600; margin-bottom:5px; color:#334155;}
+.fg label i{color:var(--red); font-style:normal;}
+.fg input,.fg select,.fg textarea{width:100%; padding:11px 13px; border:1.5px solid #cbd5e1; border-radius:11px; font-size:15px; font-family:inherit; background:#fff; color:var(--text);}
+.fg input:focus,.fg select:focus,.fg textarea:focus{outline:none; border-color:var(--blue2); box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+.fg small{color:var(--muted); font-size:11.5px; display:block; margin-top:3px;}
+.fg.full{grid-column:1/-1;}
+.fsec{grid-column:1/-1; font-size:15px; font-weight:700; color:var(--blue); border-top:1.5px solid var(--line); padding-top:16px; margin-top:6px; display:flex; align-items:center; gap:8px;}
+.file-in{padding:9px !important; font-size:13px !important; background:#f8fafc !important;}
+.err{background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; padding:12px 16px; border-radius:12px; margin-bottom:16px; font-size:14px;}
+.ok{background:#f0fdf4; border:1px solid #bbf7d0; color:#166534; padding:12px 16px; border-radius:12px; margin-bottom:16px; font-size:14px;}
+
+/* status / receipt */
+.status-card{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:26px; max-width:720px; margin:0 auto;}
+.searchbox{display:flex; gap:10px; max-width:520px; margin:0 auto;}
+.searchbox input{flex:1; padding:12px 15px; border:1.5px solid #cbd5e1; border-radius:12px; font-size:15px; text-transform:uppercase;}
+.searchbox input:focus{outline:none; border-color:var(--blue2);}
+.big-receipt{background:linear-gradient(135deg,#0f2a6b,#1e40af); color:#fff; border-radius:16px; padding:20px 24px; text-align:center; margin-bottom:20px;}
+.big-receipt small{color:#93c5fd; font-size:12px; letter-spacing:1px;}
+.big-receipt b{font-size:30px; letter-spacing:2px; display:block;}
+.kv{display:grid; grid-template-columns:170px 1fr; gap:6px 14px; font-size:14.5px;}
+.kv dt{color:var(--muted);} .kv dd{font-weight:600;}
+.badge{display:inline-block; padding:5px 13px; border-radius:99px; font-size:12.5px; font-weight:700;}
+.st-pending{background:#fef3c7; color:#92400e;}
+.st-processing{background:#dbeafe; color:#1e40af;}
+.st-completed{background:#dcfce7; color:#166534;}
+.st-cancelled{background:#fee2e2; color:#991b1b;}
+.timeline{display:flex; margin:22px 0 8px;}
+.timeline .tnode{flex:1; text-align:center; position:relative; font-size:12px; color:var(--muted);}
+.timeline .tnode:before{content:''; width:16px; height:16px; border-radius:50%; background:#e2e8f0; margin:0 auto 6px; display:block; position:relative; z-index:2; border:3px solid #fff; box-shadow:0 0 0 1.5px #cbd5e1;}
+.timeline .tnode:after{content:''; position:absolute; top:8px; left:-50%; width:100%; height:2px; background:#e2e8f0; z-index:1;}
+.timeline .tnode:first-child:after{display:none;}
+.timeline .tnode.done:before{background:var(--green); box-shadow:0 0 0 1.5px var(--green);}
+.timeline .tnode.done{color:var(--green); font-weight:700;}
+.timeline .tnode.done:after{background:var(--green);}
+.docline{display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px dashed var(--line); font-size:14px;}
+.docline:last-child{border:none;}
+.print-area{display:none;}
+
+/* footer */
+footer.site{background:#0f2a6b; color:#93a7d9; padding:36px 0 90px; margin-top:30px; font-size:14px;}
+footer.site .cols{display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:24px;}
+@media(max-width:720px){ footer.site .cols{grid-template-columns:1fr;} }
+footer.site h4{color:#fff; margin-bottom:10px; font-size:15px;}
+footer.site a{color:#bfdbfe; display:block; padding:3px 0;}
+footer.site .copy{border-top:1px solid rgba(255,255,255,.12); margin-top:22px; padding-top:16px; font-size:12.5px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;}
+footer.site .copy a{display:inline;}
+
+/* floating buttons */
+.floats{position:fixed; right:16px; bottom:18px; display:flex; flex-direction:column; gap:10px; z-index:60;}
+.floats a{width:54px; height:54px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 8px 20px rgba(0,0,0,.25);}
+.floats a svg{width:24px; height:24px;}
+.floats .fwa{background:var(--wa);} .floats .fcall{background:var(--blue2);}
+
+/* admin */
+.adm-wrap{max-width:1150px; margin:24px auto; padding:0 16px;}
+.stat-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:18px;}
+.stat{background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; text-align:center;}
+.stat b{font-size:26px; display:block;}
+.stat span{font-size:12.5px; color:var(--muted);}
+.stat.blue b{color:var(--blue2);} .stat.amber b{color:#b45309;} .stat.green b{color:var(--green);} .stat.red b{color:var(--red);}
+.filters{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;}
+.filters select,.filters input{padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
+table.tbl{width:100%; background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; border-collapse:separate; border-spacing:0; font-size:14px;}
+table.tbl th{background:#f1f5f9; text-align:left; padding:10px 12px; font-size:12.5px; color:#475569; text-transform:uppercase; letter-spacing:.4px;}
+table.tbl td{padding:10px 12px; border-top:1px solid var(--line); vertical-align:top;}
+table.tbl tr:hover td{background:#f8fafc;}
+.table-scroll{overflow-x:auto; border-radius:14px;}
+.login-box{max-width:400px; margin:60px auto; background:#fff; border:1px solid var(--line); border-radius:18px; padding:30px;}
+.login-box h1{font-size:22px; color:var(--blue); margin-bottom:6px;}
+.login-box p{color:var(--muted); font-size:13.5px; margin-bottom:18px;}
+.doc-link{display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:var(--blue2); padding:6px 12px; border-radius:9px; font-size:13px; font-weight:600; margin:4px 6px 0 0;}
+.doc-link:hover{background:#dbeafe;}
+
+@media(max-width:640px){
+  .hero h1{font-size:28px;}
+  .hero{padding:40px 0 48px;}
+  section{padding:34px 0;}
+  .kv{grid-template-columns:1fr; gap:2px;}
+  .kv dt{margin-top:8px;}
+  .fee-tag{margin-left:0;}
+}
+@media print{
+  header.site, footer.site, .floats, .topbar, .no-print{display:none !important;}
+  body{background:#fff;}
+  .status-card{border:none; max-width:100%;}
+}
+`;
+
+// ---------- layout ----------
+function layout(title, bodyHtml, active = '') {
+  const nav = [
+    ['/', 'होम', 'home'],
+    ['/sevayen', 'सेवाएँ', 'services'],
+    ['/status', 'स्टेटस चेक', 'status'],
+    ['/#contact', 'संपर्क', 'contact'],
+  ].map(([href, label, key]) => `<a href="${href}" class="${active === key ? 'on' : ''}">${label}</a>`).join('');
+
+  return `<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${esc(title)} | ${config.BRAND.en}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>${css}</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="wrap">
+    <span>दस्तावेज़ घर बैठे भेजें — फॉर्म हम भर देंगे</span>
+    <a href="tel:${config.PHONE_TEL}">${I.phone} ${esc(config.PHONE_DISPLAY)}</a>
+  </div>
+</div>
+<header class="site">
+  <div class="wrap">
+    <a href="/" class="brand">
+      <div class="logo">ह</div>
+      <div><b>${esc(config.BRAND.hi)}</b><small>${esc(config.BRAND.en.toUpperCase())}</small></div>
+    </a>
+    <nav class="main">${nav}</nav>
+  </div>
+</header>
+${bodyHtml}
+<footer class="site">
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <h4>${esc(config.BRAND.hi)} — ${esc(config.BRAND.en)}</h4>
+        <p>${esc(config.BRAND.tagline)} सभी सरकारी फॉर्म और सेवाएँ — आय, जाति, निवास प्रमाण पत्र, PAN, ई-श्रम, राशन कार्ड, MSME, GST, ITR और सभी मुख्यमंत्री योजनाएँ।</p>
+      </div>
+      <div>
+        <h4>जरूरी लिंक</h4>
+        <a href="/sevayen">सभी सेवाएँ</a>
+        <a href="/status">फॉर्म स्टेटस चेक करें</a>
+        <a href="/#contact">संपर्क करें</a>
+      </div>
+      <div>
+        <h4>संपर्क</h4>
+        <a href="tel:${config.PHONE_TEL}">फोन: ${esc(config.PHONE_DISPLAY)}</a>
+        <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
+        ${config.TIMING ? `<span style="display:block;padding:3px 0">समय: ${esc(config.TIMING)}</span>` : ''}
+        ${config.ADDRESS ? `<span style="display:block;padding:3px 0">पता: ${esc(config.ADDRESS)}</span>` : ''}
+      </div>
+    </div>
+    <div class="copy">
+      <span>© ${new Date().getFullYear()} ${esc(config.BRAND.en)} — सभी अधिकार सुरक्षित</span>
+      <a href="/admin" style="color:#64748b;">Admin Login</a>
+    </div>
+  </div>
+</footer>
+<div class="floats">
+  <a class="fwa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent('नमस्ते! मुझे सेवा के बारे में जानकारी चाहिए।')}" target="_blank" rel="noopener" title="WhatsApp">${I.chat}</a>
+  <a class="fcall" href="tel:${config.PHONE_TEL}" title="Call">${I.phone}</a>
+</div>
+</body>
+</html>`;
+}
+
+// ---------- home ----------
+function homePage(services) {
+  const cards = services.map((s) => `
+    <div class="scard">
+      ${s.badge ? `<span class="ribbon">${esc(s.badge)}</span>` : ''}
+      <div class="ic" style="background:${s.color}">${I[s.icon]}</div>
+      <h3>${esc(s.name)}</h3>
+      <div class="en">${esc(s.nameEn)}</div>
+      <p>${esc(s.short)}</p>
+      <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
+      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+    </div>`).join('');
+
+  const body = `
+<section class="hero">
+  <div class="wrap">
+    <span class="kicker">Uttar Pradesh — Online Jan Seva Kendra</span>
+    <h1>घर बैठे होगा सब <span>सरकारी काम</span></h1>
+    <p>आय, जाति, निवास प्रमाण पत्र से लेकर PAN, ई-श्रम, राशन कार्ड, GST, ITR और मुख्यमंत्री योजनाओं तक — बस घर बैठे फॉर्म भरें और दस्तावेज़ की फोटो अपलोड करें। आपका पूरा आवेदन हम तैयार कर देंगे।</p>
+    <div class="acts">
+      <a class="btn orange" href="#services">सभी सेवाएँ देखें</a>
+      <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+    </div>
+    <div class="chips">
+      <span class="chip">${services.length}+ सेवाएँ</span>
+      <span class="chip">घर बैठे आवेदन</span>
+      <span class="chip">दस्तावेज़ की पूरी सूची</span>
+      <span class="chip">स्टेटस चेक सुविधा</span>
+    </div>
+  </div>
+</section>
+
+<section id="services">
+  <div class="wrap">
+    <div class="sec-h"><h2>हमारी सेवाएँ — Our Services</h2><p>हर सेवा का अलग फॉर्म — क्लिक करें और 5 मिनट में आवेदन पूरा करें</p></div>
+    <div class="grid">${cards}</div>
+  </div>
+</section>
+
+<section style="background:#fff; border-top:1px solid var(--line);">
+  <div class="wrap">
+    <div class="sec-h"><h2>कैसे काम करता है? — How It Works</h2><p>सिर्फ 3 आसान स्टेप</p></div>
+    <div class="steps">
+      <div class="step"><div class="no">1</div><h3>सेवा चुनें</h3><p>ऊपर से अपनी ज़रूरी सेवा चुनें — वहाँ दस्तावेज़ की पूरी सूची भी दिखेगी।</p></div>
+      <div class="step"><div class="no">2</div><h3>फॉर्म + दस्तावेज़ भेजें</h3><p>घर बैठे ऑनलाइन फॉर्म भरें और दस्तावेज़ की फोटो/PDF अपलोड कर दें।</p></div>
+      <div class="step"><div class="no">3</div><h3>हम आवेदन भर देंगे</h3><p>हम आपका सरकारी पोर्टल फॉर्म भरकर आवेदन जमा कर देंगे। रसीद नंबर से स्टेटस चेक करें।</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="sec-h"><h2>हम क्यों बेहतर हैं? — Why Us</h2></div>
+    <div class="feats">
+      <div class="feat"><div class="fi">${I.home}</div><h3>घर बैठे आवेदन</h3><p>केंद्र आने की ज़रूरत नहीं — फोन से भी काम हो जाएगा।</p></div>
+      <div class="feat"><div class="fi">${I.doc}</div><h3>सही दस्तावेज़ सूची</h3><p>हर सेवा के लिए ज़रूरी दस्तावेज़ पहले ही साफ-साफ दिख जाते हैं।</p></div>
+      <div class="feat"><div class="fi">${I.receipt}</div><h3>रसीद + स्टेटस चेक</h3><p>हर आवेदन की रसीद मिलेगी, स्टेटस ऑनलाइन चेक किया जा सकता है।</p></div>
+      <div class="feat"><div class="fi">${I.shield}</div><h3>भरोसेमंद सेवा</h3><p>आपकी जानकारी सिर्फ फॉर्म भरने के काम में इस्तेमाल होती है।</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="contact" style="background:#fff; border-top:1px solid var(--line);">
+  <div class="wrap">
+    <div class="sec-h"><h2>संपर्क करें — Contact Us</h2><p>कोई भी शक हो तो सीधे बात करें</p></div>
+    <div class="contact">
+      <div class="cbox"><div class="ci">${I.phone}</div><div><b>फोन / Call</b><span><a href="tel:${config.PHONE_TEL}">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
+      <div class="cbox"><div class="ci" style="background:#dcfce7;color:#16a34a">${I.chat}</div><div><b>WhatsApp</b><span><a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${esc(config.PHONE_DISPLAY)}</a></span></div></div>
+      ${config.TIMING ? `<div class="cbox"><div class="ci">${I.receipt}</div><div><b>समय / Timing</b><span>${esc(config.TIMING)}</span></div></div>` : ''}
+      ${config.ADDRESS ? `<div class="cbox"><div class="ci">${I.home}</div><div><b>पता / Address</b><span>${esc(config.ADDRESS)}</span></div></div>` : ''}
+    </div>
+  </div>
+</section>`;
+  return layout(config.BRAND.hi + ' — घर बैठे सरकारी काम', body, 'home');
+}
+
+// ---------- services list ----------
+function servicesPage(services) {
+  const cards = services.map((s) => `
+    <div class="scard">
+      ${s.badge ? `<span class="ribbon">${esc(s.badge)}</span>` : ''}
+      <div class="ic" style="background:${s.color}">${I[s.icon]}</div>
+      <h3>${esc(s.name)}</h3>
+      <div class="en">${esc(s.nameEn)}</div>
+      <p>${esc(s.short)}</p>
+      <div class="fee">सेवा शुल्क: ${esc(s.fee)}</div>
+      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+    </div>`).join('');
+  const body = `
+<section class="hero" style="padding:36px 0 40px;"><div class="wrap">
+  <h1 style="font-size:30px;">सभी सेवाएँ — All Services</h1>
+  <p>जो सेवा चाहिए उस पर क्लिक करें — दस्तावेज़ की सूची और फॉर्म वहीं मिलेगा।</p>
+</div></section>
+<section><div class="wrap"><div class="grid">${cards}</div></div></section>`;
+  return layout('सभी सेवाएँ', body, 'services');
+}
+
+// ---------- field html ----------
+function fieldHtml(f) {
+  const req = f.required ? '<i> *</i>' : '';
+  if (f.type === 'select') {
+    return `<div class="fg"><label>${esc(f.label)}${req}</label>
+      <select name="${f.name}" ${f.required ? 'required' : ''}>
+        <option value="">— चुनें —</option>
+        ${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}
+      </select></div>`;
+  }
+  const len = f.len ? `minlength="${f.len}" maxlength="${f.len}"` : '';
+  return `<div class="fg"><label>${esc(f.label)}${req}</label>
+    <input type="${f.type}" name="${f.name}" placeholder="${esc(f.ph || '')}" ${f.required ? 'required' : ''} ${len}>
+    ${f.len ? `<small>${f.len} अंक</small>` : ''}</div>`;
+}
+
+// ---------- service detail + form ----------
+function serviceDetailPage(svc) {
+  const docList = svc.docs.map((d) => `<li><span class="ck">${I.check}</span><span>${esc(d)}</span></li>`).join('');
+  const uploads = svc.docUploads.map((label, i) => `
+    <div class="fg full">
+      <label>${esc(label)} — फोटो / PDF <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
+      <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
+      <small>JPG / PNG / PDF — 5 MB तक। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
+    </div>`).join('');
+
+  const extraFields = svc.extraFields.map(fieldHtml).join('');
+  const commons = commonFields.map(fieldHtml).join('');
+  const addr = addressFields.map(fieldHtml).join('');
+
+  const body = `
+<div class="wrap crumbs"><a href="/">होम</a> &rsaquo; <a href="/sevayen">सेवाएँ</a> &rsaquo; ${esc(svc.name)}</div>
+<div class="wrap">
+  <div class="svc-head">
+    <div class="ic" style="background:${svc.color}">${I[svc.icon]}</div>
+    <div>
+      <h1>${esc(svc.name)}</h1>
+      <div class="en">${esc(s.nameEn)}</div>
+      <p>${esc(svc.desc)}</p>
+    </div>
+    <div class="fee-tag"><small>सेवा शुल्क</small><b>${esc(svc.fee)}</b><small>${esc(svc.feeNote || '')}</small></div>
+  </div>
+  ${svc.note ? `<div class="note">${esc(svc.note)}</div>` : ''}
+
+  <div class="cols">
+    <div class="panel">
+      <h2>${I.doc} ज़रूरी दस्तावेज़ की सूची</h2>
+      <ul class="dlist">${docList}</ul>
+      <p style="font-size:13px;color:var(--muted);margin-top:12px;">फोटो अच्छी रोशनी में, पूरा दस्तावेज़ दिखे ऐसे लें। कोई दस्तावेज़ अभी नहीं है तो फॉर्म भर दें — बाद में WhatsApp पर भेज सकते हैं।</p>
+    </div>
+
+    <div class="panel">
+      <h2>${I.rupee} आवेदन फॉर्म — Application Form</h2>
+      <form id="applyForm" action="/api/apply/${svc.slug}" method="POST" enctype="multipart/form-data">
+        <div class="form-grid">
+          <div class="fsec">व्यक्तिगत जानकारी — Personal Details</div>
+          ${commons}
+          <div class="fsec">पता — Address</div>
+          ${addr}
+          ${svc.extraFields.length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
+          ${extraFields}
+          <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents</div>
+          ${uploads}
+          <div class="fg full">
+            <label>अन्य दस्तावेज़ (एक साथ कई चुन सकते हैं)</label>
+            <input type="file" name="docExtra" multiple accept="image/*,.pdf" class="file-in">
+            <small>Optional — बाकी दस्तावेज़ यहाँ भेजें</small>
+          </div>
+          <div class="fg full">
+            <label>
+              <input type="checkbox" required style="width:auto;margin-right:8px;">
+              मैं पुष्टि करता/करती हूँ कि दी गई जानकारी सही है और यह जानकारी सिर्फ सरकारी फॉर्म भरने के लिए इस्तेमाल होगी।
+            </label>
+          </div>
+          <div class="fg full" style="margin-top:6px;">
+            <button type="submit" class="btn orange" style="width:100%; font-size:17px; padding:14px;">आवेदन जमा करें — Submit Application</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+document.getElementById('applyForm').addEventListener('submit', function(e){
+  var f = this;
+  var mob = f.querySelector('[name=mobile]');
+  if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
+  var ad = f.querySelector('[name=aadhaar]');
+  if(ad && !/^\\d{12}$/.test(ad.value.replace(/\\s/g,''))){ e.preventDefault(); alert('आधार नंबर 12 अंक का होना चाहिए।'); ad.focus(); return; }
+  var pin = f.querySelector('[name=pincode]');
+  if(pin && !/^\\d{6}$/.test(pin.value.trim())){ e.preventDefault(); alert('पिन कोड 6 अंक का होना चाहिए।'); pin.focus(); return; }
+  var btn = f.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'जमा हो रहा है... कृपया प्रतीक्षा करें';
+});
+</script>`;
+  return layout(svc.name + ' — फॉर्म भरें', body);
+}
+
+// ---------- status page ----------
+function statusPage(result, receiptQ) {
+  let card = `
+  <div class="status-card">
+    <h2 style="font-size:20px;color:var(--blue);text-align:center;margin-bottom:6px;">फॉर्म स्टेटस चेक करें</h2>
+    <p style="text-align:center;color:var(--muted);font-size:14px;margin-bottom:18px;">आवेदन जमा करते समय मिला <b>रसीद नंबर (Receipt No.)</b> डालें — जैसे HJS-2601-0001</p>
+    <form method="GET" action="/status" class="searchbox">
+      <input type="text" name="receipt" placeholder="HJS-XXXX-XXXX" value="${esc(receiptQ || '')}" required>
+      <button class="btn" type="submit">चेक करें</button>
+    </form>
+  </div>`;
+
+  if (receiptQ && !result) {
+    card += `<div class="status-card" style="margin-top:16px;"><div class="err" style="margin:0;">रसीद नंबर "<b>${esc(receiptQ)}</b>" से कोई आवेदन नहीं मिला। नंबर फिर से जाँच लें या WhatsApp पर संपर्क करें।</div></div>`;
+  }
+
+  if (result) {
+    const steps = [
+      ['pending', 'स्वीकार हुआ'],
+      ['processing', 'प्रक्रिया में'],
+      ['completed', 'पूर्ण हुआ'],
+    ];
+    const order = { pending: 0, processing: 1, completed: 2, cancelled: -1 };
+    const cur = order[result.status] ?? 0;
+    const cancelled = result.status === 'cancelled';
+    const timeline = cancelled
+      ? `<div class="err" style="margin:18px 0 0;">यह आवेदन रद्द (Cancel) किया गया है। कृपया संपर्क करें।</div>`
+      : `<div class="timeline">${steps.map(([key, label], i) => `<div class="tnode ${i <= cur ? 'done' : ''}">${label}</div>`).join('')}</div>`;
+
+    card += `
+  <div class="status-card" style="margin-top:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+      <h2 style="font-size:18px;color:var(--blue);">${esc(result.serviceName)}</h2>
+      ${badge(result.status)}
+    </div>
+    <dl class="kv">
+      <dt>रसीद नंबर</dt><dd>${esc(result.receipt)}</dd>
+      <dt>आवेदक का नाम</dt><dd>${esc(result.fields.name)}</dd>
+      <dt>मोबाइल</dt><dd>${esc(result.fields.mobile)}</dd>
+      <dt>जमा तिथि</dt><dd>${new Date(result.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+      <dt>दस्तावेज़</dt><dd>${(result.docs || []).length} फाइल अपलोड हुई</dd>
+    </dl>
+    ${timeline}
+    <div class="no-print" style="text-align:center; margin-top:18px; display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+      <a class="btn sm out" href="/receipt/${encodeURIComponent(result.receipt)}">पूरी रसीद देखें</a>
+      <a class="btn sm wa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(`नमस्ते! मेरा आवेदन ${result.receipt} का स्टेटस जानना है (${result.serviceName}).`)}" target="_blank" rel="noopener">WhatsApp पर पूछें</a>
+    </div>
+  </div>`;
+  }
+
+  const body = `<section><div class="wrap">${card}</div></section>`;
+  return layout('स्टेटस चेक', body, 'status');
+}
+
+// ---------- receipt page ----------
+function receiptPage(sub) {
+  const svcFields = Object.entries(sub.fields)
+    .filter(([k]) => !['name', 'mobile'].includes(k))
+    .map(([k, v]) => (v ? `<div class="docline"><span>${esc(fieldLabel(k))}</span><b>${esc(v)}</b></div>` : ''))
+    .join('');
+
+  const docs = (sub.docs || []).map((d) => `<div class="docline"><span>${esc(d.label)}</span><span>${esc(d.original)} (${Math.round(d.size / 1024)} KB)</span></div>`).join('');
+
+  const waText = `नमस्ते! मैंने ${sub.serviceName} का आवेदन फॉर्म भरा है। रसीद नंबर: ${sub.receipt}. नाम: ${sub.fields.name}`;
+
+  const body = `
+<section><div class="wrap">
+  <div class="status-card">
+    <div class="big-receipt">
+      <small>आवेदन जमा हो गया — APPLICATION RECEIVED</small>
+      <b>${esc(sub.receipt)}</b>
+      <small>यह रसीद नंबर सुरक्षित रखें — स्टेटस चेक करने के काम आएगा</small>
+    </div>
+    <div style="text-align:center; margin-bottom:18px;">${badge(sub.status)}</div>
+    <dl class="kv" style="margin-bottom:14px;">
+      <dt>सेवा</dt><dd>${esc(sub.serviceName)}</dd>
+      <dt>आवेदक का नाम</dt><dd>${esc(sub.fields.name)}</dd>
+      <dt>मोबाइल</dt><dd>${esc(sub.fields.mobile)}</dd>
+      <dt>जमा तिथि</dt><dd>${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+    </dl>
+    ${svcFields ? `<h3 style="font-size:15px;margin-bottom:6px;">आवेदन की जानकारी</h3>${svcFields}` : ''}
+    <h3 style="font-size:15px;margin:16px 0 6px;">अपलोड किए गए दस्तावेज़</h3>
+    ${docs || '<div class="docline"><span>अभी कोई दस्तावेज़ अपलोड नहीं हुआ — बाद में WhatsApp पर भेजें</span></div>'}
+    <div style="background:#fefce8; border:1px solid #fde68a; border-radius:12px; padding:12px 14px; font-size:13.5px; margin-top:16px;">
+      <b>आगे क्या होगा?</b> हम आपका विवरण जाँचकर सरकारी पोर्टल पर आवेदन भर देंगे। अगर कोई दस्तावेज़ कम है तो हम ${esc(config.PHONE_DISPLAY)} पर संपर्क करेंगे। कोई सुधार करना हो तो WhatsApp पर रसीद नंबर भेजें।
+    </div>
+    <div class="no-print" style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:20px;">
+      <button class="btn" onclick="window.print()">${I.print} रसीद प्रिंट / सेव करें</button>
+      <a class="btn wa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">${I.chat} WhatsApp पर भेजें</a>
+      <a class="btn out" href="/status?receipt=${encodeURIComponent(sub.receipt)}">स्टेटस चेक करें</a>
+      <a class="btn out" href="/">होम पर जाएँ</a>
+    </div>
+  </div>
+</div></section>`;
+  return layout(`रसीद ${sub.receipt}`, body);
+}
+
+// labels for receipt fields (field name -> label)
+const LABELS = {};
+[...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
+function fieldLabel(k) {
+  return LABELS[k] || k
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function errorPage(msg, backHref) {
+  const body = `<section><div class="wrap" style="max-width:600px;">
+    <div class="status-card" style="text-align:center;">
+      <h2 style="color:var(--red); margin-bottom:8px;">कुछ समस्या हुई</h2>
+      <p style="color:var(--muted); margin-bottom:18px;">${esc(msg)}</p>
+      <a class="btn" href="${backHref || '/'}">वापस जाएँ</a>
+    </div>
+  </div></section>`;
+  return layout('समस्या', body);
+}
+
+module.exports = {
+  esc, I, badge, STATUS,
+  homePage, servicesPage, serviceDetailPage, statusPage, receiptPage, errorPage,
+};
