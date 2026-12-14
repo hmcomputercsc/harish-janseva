@@ -24,7 +24,7 @@ module.exports = {
   // admin = sab kuch dekh sakta hai (approve/reject/CSV), agent = sirf apna kaam
   USERS: {
     '7835908508': { password: '251306121', role: 'admin', name: 'हर्षिश — सुपर एडमिन' },
-    '9643657574': { password: '4545',      role: 'agent', name: 'एजेंट — 9643657574' },
+    '9528183874': { password: '251306',    role: 'agent', name: 'एजेंट — 9528183874' },
   },
   ADMIN_SECRET: 'hjs-9f4c2e71a8b35d06-secret',
 
