@@ -861,56 +861,112 @@ ${loginBar}
     var chk = f.querySelector('[name=area]:checked');
     setArea(chk ? chk.value : 'rural');
   }
-  // बड़ी फोटो अपने आप छोटी करो (mobile photos 2-5 MB hote hain — server limit 4.5MB)
+  // ===== DOCUMENT UPLOAD ENGINE =====
+  // Mobile photos 2-6 MB ki hoti hain; server par 4.5 MB body limit + 30s limit.
+  // Isliye: har photo browser me hi 500 KB tak chhoti ho jaati hai (multi-step),
+  // compression khatam hone tak submit roka jaata hai, aur badi PDF / HEIC par
+  // saaf Hindi message — taaki documents 100% admin tak pahunchen.
+  var MB = 1024 * 1024;
+  var WA = '${config.PHONE_DISPLAY}';
+  var pending = 0;
+  var totalBox = null;
+  function fmtKB(b){ return b >= MB ? (b/MB).toFixed(1) + ' MB' : Math.max(1, Math.round(b/1024)) + ' KB'; }
+  function makeStatusLine(){
+    if (totalBox) return totalBox;
+    totalBox = document.createElement('div');
+    totalBox.style.cssText = 'background:#ecfdf5;border:1.5px solid #6ee7b7;color:#065f46;font-size:13.5px;font-weight:600;border-radius:10px;padding:10px 12px;margin:0 0 12px;';
+    var btn = f.querySelector('button[type=submit]');
+    btn.parentNode.insertBefore(totalBox, btn);
+    return totalBox;
+  }
+  function updTotal(){
+    var total = 0, any = false;
+    f.querySelectorAll('input[type=file]').forEach(function(inp){ Array.prototype.forEach.call(inp.files, function(x){ total += x.size; any = true; }); });
+    if(!any){ if(totalBox) totalBox.style.display='none'; return; }
+    var box = makeStatusLine(); box.style.display='';
+    if (pending > 0) box.innerHTML = '⏳ फोटो अपने आप छोटी हो रही है (' + pending + ' बाकी)... ' + fmtKB(total) + ' — कुछ सेकंड रुकें';
+    else if (total > 4 * MB) box.innerHTML = '❌ कुल आकार ' + fmtKB(total) + ' — 4 MB से ज़्यादा! कुछ फाइलें छोटी करें या बाकी दस्तावेज़ WhatsApp पर भेजें';
+    else box.innerHTML = '✅ कुल ' + fmtKB(total) + ' — ठीक है, अब आवेदन जमा करें';
+  }
   function compressFile(file){
     return new Promise(function(res){
-      if(!file || !/^image\\//.test(file.type) || file.size < 1024*1024) return res(file);
+      if(!file || !/^image\\//.test(file.type)) return res(file);      // PDF — jaisi hai waisi
+      if(file.size < 250 * 1024) return res(file);                     // chhoti photo — theek
       if(!window.URL || !window.URL.createObjectURL || !window.DataTransfer) return res(file);
       var img = new Image();
+      var url = URL.createObjectURL(file);
       img.onload = function(){
         try {
-          var max = 1600, w = img.naturalWidth, h = img.naturalHeight;
-          if(!w || !h){ URL.revokeObjectURL(img.src); return res(file); }
-          var r = Math.min(max/w, max/h, 1);
-          var c = document.createElement('canvas');
-          c.width = Math.max(1, Math.round(w*r)); c.height = Math.max(1, Math.round(h*r));
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          c.toBlob(function(b){
-            URL.revokeObjectURL(img.src);
-            if (b && b.size < file.size) {
-              var nm = file.name.replace(/\\.[^.]+$/, '') + '.jpg';
-              try { res(new File([b], nm, {type:'image/jpeg'})); } catch(e2){ res(file); }
-            } else res(file);
-          }, 'image/jpeg', 0.82);
-        } catch(err){ try { URL.revokeObjectURL(img.src); } catch(e3){} res(file); }
+          var w0 = img.naturalWidth, h0 = img.naturalHeight;
+          if(!w0 || !h0){ URL.revokeObjectURL(url); return res(file); }
+          var steps = [[1600, 0.82], [1280, 0.72], [1024, 0.65], [820, 0.6]];
+          var i = 0, best = null;
+          function step(){
+            if(i >= steps.length){ URL.revokeObjectURL(url); return res(best || file); }
+            var s = steps[i++];
+            var r = Math.min(s[0]/w0, s[0]/h0, 1);
+            var c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(w0*r)); c.height = Math.max(1, Math.round(h0*r));
+            c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+            c.toBlob(function(b){
+              if(b && b.size < file.size){
+                var nm = file.name.replace(/\\.[^.]+$/, '') + '.jpg';
+                try { var nf = new File([b], nm, {type:'image/jpeg'}); if(!best || nf.size < best.size) best = nf; } catch(e2){}
+              }
+              if(best && best.size < 500 * 1024){ URL.revokeObjectURL(url); return res(best); }
+              step();
+            }, 'image/jpeg', s[1]);
+          }
+          step();
+        } catch(err){ try { URL.revokeObjectURL(url); } catch(e3){} res(file); }
       };
-      img.onerror = function(){ res(file); };
-      img.src = URL.createObjectURL(file);
+      img.onerror = function(){ URL.revokeObjectURL(url); res(file); }; // HEIC — chhoti ho to chalegi
+      img.src = url;
     });
   }
   f.querySelectorAll('input[type=file]').forEach(function(inp){
     inp.addEventListener('change', function(){
       var files = Array.prototype.slice.call(inp.files);
       if(!files.length) return;
+      var need = files.some(function(x){ return /^image\\//.test(x.type) && x.size >= 250 * 1024; });
+      if(!need){ updTotal(); return; }
+      pending += files.length; updTotal();
       Promise.all(files.map(compressFile)).then(function(out){
         try {
           var dt = new DataTransfer();
           out.forEach(function(x){ dt.items.add(x); });
           inp.files = dt.files;
-        } catch(e){ /* purane browser — original files hi jayengi */ }
+        } catch(e){ /* purana browser — originals jayenge */ }
+        pending = Math.max(0, pending - files.length); updTotal();
       });
     });
   });
   f.addEventListener('submit', function(e){
-  var f = this;
-  var total = 0;
-  f.querySelectorAll('input[type=file]').forEach(function(inp){ Array.prototype.forEach.call(inp.files, function(x){ total += x.size; }); });
-  if (total > 4 * 1024 * 1024){ e.preventDefault(); alert('सभी फाइलों का कुल आकार 4 MB से ज़्यादा है। कुछ फाइलें छोटी करें या बाद में WhatsApp पर भेजें।'); return; }
+  var fm = this;
+  var total = 0, bigPdf = null, bigImg = null;
+  fm.querySelectorAll('input[type=file]').forEach(function(inp){ Array.prototype.forEach.call(inp.files, function(x){
+    total += x.size;
+    if(!/^image\\//.test(x.type) && x.size > 3 * MB && !bigPdf) bigPdf = x;
+    if(/^image\\//.test(x.type) && x.size > 1.6 * MB && !bigImg) bigImg = x;
+  }); });
+  // (0) compression abhi chal rahi hai? -> rok kar khatam hone par khud submit karo
+  if (pending > 0){
+    e.preventDefault();
+    var b0 = fm.querySelector('button[type=submit]');
+    b0.disabled = true; b0.textContent = 'फोटो छोटी हो रही है... कुछ सेकंड';
+    var t0 = setInterval(function(){
+      if (pending <= 0){ clearInterval(t0); if (fm.requestSubmit) fm.requestSubmit(); else fm.submit(); }
+    }, 250);
+    return;
+  }
+  if (bigImg){ e.preventDefault(); alert('यह फोटो (' + bigImg.name + ', ' + fmtKB(bigImg.size) + ') छोटी नहीं हो सकी। फोटो दोबारा लें या दस्तावेज़ WhatsApp ' + WA + ' पर भेज दें — हम फॉर्म भर देंगे।'); return; }
+  if (bigPdf){ e.preventDefault(); alert('PDF फाइल (' + bigPdf.name + ') 3 MB से बड़ी है। कागज़ की साफ फोटो खींचकर (JPG) भेजें, या WhatsApp ' + WA + ' पर भेज दें।'); return; }
+  if (total > 4 * MB){ e.preventDefault(); updTotal(); alert('सभी फाइलों का कुल आकार ' + fmtKB(total) + ' — 4 MB से ज़्यादा है। कुछ फाइलें छोटी करें या बाकी दस्तावेज़ WhatsApp ' + WA + ' पर भेजें।'); return; }
   // ज़रूरी दस्तावेज़ check — area (ग्रामीण/शहरी) ke hisaab se jo slots dikh rahe hain
   var areaVal = 'rural';
-  var ar = f.querySelector('[name=area]:checked'); if (ar) areaVal = ar.value;
+  var ar = fm.querySelector('[name=area]:checked'); if (ar) areaVal = ar.value;
   var missingReq = null;
-  f.querySelectorAll('.upl[data-req]').forEach(function(el){
+  fm.querySelectorAll('.upl[data-req]').forEach(function(el){
     if (el.style.display === 'none') return;
     if (el.getAttribute('data-area') && el.getAttribute('data-area') !== areaVal) return;
     var inp = el.querySelector('input[type=file]');
@@ -920,20 +976,21 @@ ${loginBar}
       missingReq = lab ? lab.textContent.trim().split('—')[0].trim() : 'ज़रूरी दस्तावेज़';
     }
   });
-  var extraIn = f.querySelector('[name=docExtra]');
+  var extraIn = fm.querySelector('[name=docExtra]');
   if (missingReq && !(extraIn && extraIn.files && extraIn.files.length)) {
     e.preventDefault();
     alert('ज़रूरी दस्तावेज़ (' + missingReq + ' वगैरह) की फोटो/PDF अपलोड करें — बिना दस्तावेज़ आवेदन जमा नहीं होगा।');
     return;
   }
-  var mob = f.querySelector('[name=mobile]');
+  var mob = fm.querySelector('[name=mobile]');
   if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
-  var ad = f.querySelector('[name=aadhaar]');
+  var ad = fm.querySelector('[name=aadhaar]');
   if(ad && !/^\\d{12}$/.test(ad.value.replace(/\\s/g,''))){ e.preventDefault(); alert('आधार नंबर 12 अंक का होना चाहिए।'); ad.focus(); return; }
-  var pin = f.querySelector('[name=pincode]');
+  var pin = fm.querySelector('[name=pincode]');
   if(pin && !/^\\d{6}$/.test(pin.value.trim())){ e.preventDefault(); alert('पिन कोड 6 अंक का होना चाहिए।'); pin.focus(); return; }
-  var btn = f.querySelector('button[type=submit]');
-  btn.disabled = true; btn.textContent = 'जमा हो रहा है... कृपया प्रतीक्षा करें';
+  updTotal();
+  var btn = fm.querySelector('button[type=submit]');
+  btn.disabled = true; btn.textContent = 'जमा हो रहा है... कृपया प्रतीक्षा करें (पेज बंद न करें)';
   });
 })();
 </script>`;

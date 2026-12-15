@@ -37,7 +37,7 @@ function payBox(sub, action) {
         ${nakad ? '<span class="pay-badge paid">नकद में मिल गई</span>' : '<span class="pay-badge due">उधार पर है — बाकी</span>'}
         ${sub.payAmount ? `<b style="font-size:16px;">₹${esc(sub.payAmount)}</b>` : ''}
       </div>
-      ${shot ? `<div style="margin-bottom:12px;"><a class="doc-link" href="/uploads/${esc(shot.filename)}" target="_blank">${I.doc} पेमेंट स्क्रीनशॉट देखें</a></div>` : ''}
+      ${shot ? `<div style="margin-bottom:12px;"><a class="doc-thumb" href="/uploads/${esc(shot.filename)}" target="_blank" style="max-width:230px;"><img src="/uploads/${esc(shot.filename)}" alt="payment screenshot"><b>पेमेंट स्क्रीनशॉट</b><small>पूरा देखने के लिए टैप करें</small></a></div>` : ''}
       <form method="POST" action="${action}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <input type="hidden" name="back" value="detail">
         <input type="number" name="payAmount" min="0" step="1" placeholder="राशि (₹) — optional" value="${esc(sub.payAmount || '')}" style="width:170px; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;">
@@ -73,6 +73,13 @@ const adminCss = `
 .ag-grid input{width:100%; padding:9px 11px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
 .ag-foot{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; padding-top:10px; border-top:1px dashed var(--line);}
 .ag-danger{margin-left:auto; display:flex; gap:8px;}
+/* दस्तावेज़ थंबनेल — फोटो सीधे admin panel में दिखें */
+.doc-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; margin:4px 0;}
+.doc-thumb{display:flex; flex-direction:column; gap:6px; background:var(--card); border:1.5px solid var(--line); border-radius:14px; padding:9px; text-decoration:none; transition:border-color .15s;}
+.doc-thumb:hover{border-color:var(--blue);}
+.doc-thumb img{width:100%; height:110px; object-fit:cover; border-radius:9px; background:#f1f5f9;}
+.doc-thumb b{font-size:12.5px; color:var(--ink); line-height:1.3;}
+.doc-thumb small{font-size:11px; color:var(--muted);}
 `;
 
 function shell(title, body) {
@@ -312,10 +319,15 @@ function detailFields(sub) {
 }
 
 function detailDocs(sub) {
-  const links = (sub.docs || []).map((d) =>
-    `<a class="doc-link" href="/uploads/${d.filename}" target="_blank">${I.doc} ${esc(d.label)} — देखें (${Math.round(d.size / 1024)} KB)</a>`
-  ).join('');
-  if (links) return links;
+  const isImg = (fn) => /\.(jpe?g|png|webp)$/i.test(String(fn || ''));
+  if ((sub.docs || []).length) {
+    const links = (sub.docs || []).map((d) =>
+      isImg(d.filename)
+        ? `<a class="doc-thumb" href="/uploads/${esc(d.filename)}" target="_blank" title="${esc(d.label)} — पूरी फोटो खोलें"><img src="/uploads/${esc(d.filename)}" alt="${esc(d.label)}" loading="lazy"><b>${esc(d.label)}</b><small>${Math.round(d.size / 1024)} KB — पूरा देखने के लिए टैप करें</small></a>`
+        : `<a class="doc-link" href="/uploads/${esc(d.filename)}" target="_blank">${I.doc} ${esc(d.label)} — देखें (${Math.round(d.size / 1024)} KB)</a>`
+    ).join('');
+    return `<div class="doc-grid">${links}</div>`;
+  }
   // koi doc nahi — agar ye service documents mangti hai to saaf warning + WhatsApp button
   const svc = svcBySlug[sub.serviceSlug];
   const needsDocs = svc && (svc.docUploads || []).some((d) => (typeof d === 'string' ? { label: d } : d).optional !== true);
