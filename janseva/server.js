@@ -191,11 +191,19 @@ app.get('/receipt/:receipt', wrap(async (req, res) => {
 }));
 
 // downloadable govt forms (public)
+// GitHub par binary PDF na ho isliye .b64 copy bhi support (ek se doosra chalega)
 app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
   const f = path.join(__dirname, 'forms', 'selfdeclaration-hindi.pdf');
-  if (!fs.existsSync(f)) return res.status(404).send('Form not found');
+  const b = path.join(__dirname, 'forms', 'selfdeclaration-hindi.pdf.b64');
+  let buf = null;
+  try {
+    if (fs.existsSync(f)) buf = fs.readFileSync(f);
+    else if (fs.existsSync(b)) buf = Buffer.from(fs.readFileSync(b, 'utf8'), 'base64');
+  } catch (e) { buf = null; }
+  if (!buf) return res.status(404).send(views.errorPage('फॉर्म अभी उपलब्ध नहीं है — WhatsApp करें, हम भेज देंगे।', '/sevayen'));
   res.setHeader('Content-Type', 'application/pdf');
-  res.download(f, 'swayam-ghoshna-patra.pdf');
+  res.setHeader('Content-Disposition', 'attachment; filename="swayam-ghoshna-patra.pdf"');
+  res.send(buf);
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, storage: storage.isBlob() ? 'blob' : 'fs' }));
@@ -363,6 +371,50 @@ app.post('/admin/settings', requireAdmin, formFieldsOnly, wrap(async (req, res) 
     heroSlides,
   });
   res.redirect('/admin/settings');
+}));
+
+// ---------- hero banner photo (admin upload) ----------
+const uploadBanner = multer({
+  storage: multerStorage,
+  limits: { fileSize: 3 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (/^\.(jpe?g|png|webp)$/i.test(path.extname(file.originalname))) cb(null, true);
+    else cb(new Error('बैनर के लिए सिर्फ फोटो (JPG/PNG/WebP) चलेगी।'));
+  },
+});
+
+app.post('/admin/banner', requireAdmin, (req, res, next) => {
+  uploadBanner.single('banner')(req, res, (err) => {
+    if (err) return handleMulterErr(err, res, '/admin/settings');
+    Promise.resolve((async () => {
+      if (!req.file) return res.redirect('/admin/settings');
+      const ext = (path.extname(req.file.originalname).toLowerCase().match(/^\.(jpe?g|png|webp)$/i) || ['.jpg'])[0];
+      // Vercel: memory buffer ko blob par bhejo; local: disk storage khud save kar chuka (uska naam use karo)
+      const name = IS_VERCEL ? 'banner-' + Date.now() + ext : req.file.filename;
+      if (IS_VERCEL) await storage.putFile(name, req.file.buffer, req.file.mimetype);
+      await db.saveSettings({ heroBanner: 'uploads/' + name });
+      res.redirect('/admin/settings');
+    })()).catch(next);
+  });
+});
+
+app.post('/admin/banner/remove', requireAdmin, wrap(async (req, res) => {
+  await db.saveSettings({ heroBanner: '' });
+  res.redirect('/admin/settings');
+}));
+
+// public hero banner (sirf current banner file — customer docs /uploads me hi login-protected hain)
+app.get('/hero-banner', wrap(async (req, res) => {
+  const st = await db.getSettings();
+  const f = st.heroBanner ? path.basename(String(st.heroBanner)) : '';
+  if (!f) return res.status(404).send('no banner');
+  const ext = f.toLowerCase().split('.').pop();
+  const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  const buf = await storage.getFile(f);
+  if (!buf) return res.status(404).send('no banner');
+  res.setHeader('Content-Type', type);
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(buf);
 }));
 
 app.get('/admin/export.csv', requireAdmin, wrap(async (req, res) => {

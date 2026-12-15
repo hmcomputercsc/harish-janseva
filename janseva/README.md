@@ -4,7 +4,7 @@ UP की सरकारी सेवाओं के लिए एजेंट
 
 ## Features
 
-- **19 सेवाएँ** — आय/जाति/मूल निवास, PAN (बिना OTP — MGO PAN MITRA पोर्टल), PAN नंबर खोज, ई-श्रम, राशन कार्ड, MSME, GST, ITR, मुख्यमंत्री कमल योजना, कन्या सुमंगला, विश्वकर्मा, जन्म/मृत्यु/दिव्यांग/हैसियत प्रमाण, भूलेख, पेंशन और अन्य योजना
+- **22 सेवाएँ** — आय/जाति/मूल निवास, PAN (बिना OTP — MGO PAN MITRA पोर्टल), PAN नंबर खोज, ई-श्रम, राशन कार्ड, MSME, GST, ITR, मुख्यमंत्री कमल योजना, कन्या सुमंगला, विश्वकर्मा, जन्म/मृत्यु/दिव्यांग/हैसियत प्रमाण, भूलेख, पेंशन और अन्य योजना
 - **Hero बैनर स्लाइडर** — योजनाएँ घूमती रहती हैं; एडमिन पैनल → सेटिंग्स से स्लाइड बदलें
 - **UPI Online Payment** — बिना एजेंट लॉगिन (बाहर से) आवेदन में UPI भुगतान (QR + UPI ID + भुगतान स्क्रीनशॉट अपलोड) ज़रूरी
 - **फीस ट्रैकिंग** — नकद / उधार (एजेंट + एडमिन दोनों मार्क कर सकते हैं)
@@ -28,6 +28,6 @@ npm start        # http://localhost:3000
 
 Login: `/login` — username = मोबाइल नंबर, password = एजेंट/एडमिन का पासवर्ड (`config.js` में सेट)
 
-> Note: `forms/selfdeclaration-hindi.pdf` (binary) repo में शामिल नहीं है — deploy directory से
-> automatically साथ जाता है। Repo clone करके deploy करने पर `/forms/...` route आराम से 404 देगा।
+> Note: `forms/selfdeclaration-hindi.pdf` (binary) repo me शामिल नहीं है — uska base64 copy
+> `forms/selfdeclaration-hindi.pdf.b64` repo me hai; server dono me se jo mile wahi serve karta hai.
 

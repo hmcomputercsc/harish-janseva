@@ -57,41 +57,63 @@ function localDbPath(key) {
 }
 
 // ---------- db.json (text) ----------
+// NOTE: blob par addRandomSuffix:false wali SAME key overwrite karne par CDN
+// purana cached content deta hai (read-your-writes nahi hota). Isliye db ke
+// liye versioned writes (unique key) + list se latest version read karte hain.
 async function readText(key) {
-  if (isBlob()) {
-    const { head } = blob();
-    let h;
-    try {
-      h = await head(key);
-    } catch (e) {
-      if (isNotFoundErr(e)) return null;
-      throw e;
-    }
-    // head() ka url hi download URL hai — direct fetch
-    const res = await fetch(h.url);
-    if (!res.ok) throw new Error('blob download failed: ' + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    return decrypt(buf).toString('utf8');
-  }
-  const p = localDbPath(key);
-  return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+  const doc = await readLatestDoc(key);
+  return doc ? doc.text : null;
 }
 
 async function writeText(key, text) {
-  if (isBlob()) {
-    const { put } = blob();
-    await put(key, encrypt(Buffer.from(text, 'utf8')), {
-      access: 'public',
-      addRandomSuffix: false,
-      contentType: 'application/octet-stream',
-    });
-    return;
+  await writeNewDoc(key, text);
+}
+
+// sabse nayi db version dhoondo aur uska content lao
+async function readLatestDoc(key) {
+  if (!isBlob()) {
+    const p = localDbPath(key);
+    return fs.existsSync(p) ? { text: fs.readFileSync(p, 'utf8'), key } : null;
   }
-  const p = localDbPath(key);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = p + '.tmp';
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, p);
+  const { list } = blob();
+  const res = await list({ prefix: key + '.', limit: 100 });
+  const blobs = (res.blobs || [])
+    .slice()
+    .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
+  if (!blobs.length) return null;
+  const res2 = await fetch(blobs[0].url);
+  if (!res2.ok) throw new Error('blob download failed: ' + res2.status);
+  return { text: decrypt(Buffer.from(await res2.arrayBuffer())).toString('utf8'), key: blobs[0].pathname };
+}
+
+// naya version likho (unique key => CDN cache kabhi stale nahi)
+async function writeNewDoc(key, text) {
+  if (!isBlob()) {
+    const p = localDbPath(key);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, p);
+    return key;
+  }
+  const { put, del, list } = blob();
+  const version = key + '.v' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  await put(version, encrypt(Buffer.from(text, 'utf8')), {
+    access: 'public',
+    addRandomSuffix: false,
+    contentType: 'application/octet-stream',
+  });
+  // purani versions me se sirf latest 2 rakho (quota safety) — best effort
+  try {
+    const res = await list({ prefix: key + '.', limit: 100 });
+    const old = (res.blobs || [])
+      .filter((b) => b.pathname !== version)
+      .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt))
+      .slice(2)
+      .map((b) => b.url);
+    if (old.length) await del(old);
+  } catch (e) { /* cleanup fail hua to bhi data likh gaya — theek */ }
+  return version;
 }
 
 // ---------- uploads (binary) ----------
@@ -131,4 +153,4 @@ async function getFile(baseName) {
   return fs.readFileSync(p);
 }
 
-module.exports = { isBlob, readText, writeText, putFile, getFile };
+module.exports = { isBlob, readText, writeText, readLatestDoc, writeNewDoc, putFile, getFile };

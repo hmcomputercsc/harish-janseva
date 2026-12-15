@@ -211,6 +211,7 @@ async function getSettings() {
   const slides = Array.isArray(st.heroSlides) ? st.heroSlides.filter((s) => s && s.title) : [];
   return {
     upiId: ((st.upiId || '').toString().trim() || config.DEFAULT_UPI),
+    heroBanner: (st.heroBanner || '').toString(),
     heroSlides: slides.length ? slides : DEFAULT_SLIDES,
     defaultSlides: DEFAULT_SLIDES,
   };

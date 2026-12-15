@@ -250,6 +250,10 @@ table.tbl tr:hover td{background:#f8fafc;}
 .hdots button{width:10px; height:10px; border-radius:99px; border:none; background:rgba(255,255,255,.35); cursor:pointer; padding:0; transition:.25s;}
 .hdots button.on{background:#fbbf24; width:28px;}
 .hero .chips{margin-top:18px;}
+/* hero banner photo slide (admin-uploaded) */
+.hslide.imgslide{padding:0;}
+.hslide.imgslide .imgov{position:absolute; inset:0; background:linear-gradient(rgba(15,23,42,.45), rgba(15,23,42,.8)); z-index:1;}
+.hslide.imgslide .imgbody{position:relative; z-index:2; width:100%;}
 
 /* pay badge (public + admin dono me) */
 .pay-badge{display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap;}
@@ -363,8 +367,26 @@ function homePage(services, settings) {
   const slides = (settings && Array.isArray(settings.heroSlides) && settings.heroSlides.length)
     ? settings.heroSlides
     : require('./db').DEFAULT_SLIDES;
-  const slideHtml = slides.map((sl, i) => `
-    <div class="hslide${i === 0 ? ' on' : ''}">
+  // admin ne hero banner photo upload kiya to wohi pehli slide
+  const slideList = [];
+  if (settings && settings.heroBanner) {
+    slideList.push(`
+    <div class="hslide imgslide on" style="background-image:url('/hero-banner?ts=${Date.now()}')">
+      <div class="imgov"></div>
+      <div class="imgbody">
+        <span class="kicker">${esc(config.BRAND.hi)}</span>
+        <h1>घर बैठे <span>सरकारी काम</span></h1>
+        <p>${esc(config.BRAND.tagline)}</p>
+        <div class="acts">
+          <a class="btn orange" href="/sevayen">सभी सेवाएँ देखें</a>
+          <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+        </div>
+      </div>
+    </div>`);
+  }
+  slides.forEach((sl) => {
+    slideList.push(`
+    <div class="hslide${slideList.length === 0 ? ' on' : ''}">
       <span class="kicker">${esc(sl.badge || 'सरकारी योजना')}</span>
       <h1>${esc(sl.title)}</h1>
       ${sl.sub ? `<p>${esc(sl.sub)}</p>` : ''}
@@ -372,11 +394,13 @@ function homePage(services, settings) {
         <a class="btn orange" href="${esc(sl.cta || '/sevayen')}">${esc(sl.ctaLabel || 'अभी आवेदन करें')}</a>
         <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
       </div>
-    </div>`).join('');
-  const dots = slides.map((_, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" onclick="hgo(${i})" aria-label="स्लाइड ${i + 1}"></button>`).join('');
-  const slider = slides.length ? `
+    </div>`);
+  });
+  const slideHtml = slideList.join('');
+  const dots = slideList.map((_, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" onclick="hgo(${i})" aria-label="स्लाइड ${i + 1}"></button>`).join('');
+  const slider = slideList.length ? `
     <div class="hslider" id="hslider">${slideHtml}</div>
-    ${slides.length > 1 ? `<div class="hdots" id="hdots">${dots}</div>` : ''}
+    ${slideList.length > 1 ? `<div class="hdots" id="hdots">${dots}</div>` : ''}
   ` : '';
   const cards = services.map((s) => `
     <div class="scard">
@@ -589,7 +613,7 @@ function serviceDetailPage(svc, session, settings) {
             <small style="display:block; margin-top:8px; font-size:12.5px; color:var(--muted);">क्षेत्र चुनने पर उसी हिसाब से दस्तावेज़ अपलोड की जगह नीचे दिखेगी — ग्रामीण: प्रधान लेटर / पुराना निवास / राशन कार्ड (कोई एक), शहरी: मेयर/नगर पालिका लेटर (+ राशन कार्ड वैकल्पिक)।</small>
           </div>` : '';
 
-  const extraFields = svc.extraFields.map(fieldHtml).join('');
+  const extraFields = (svc.extraFields || []).map(fieldHtml).join('');
   const commons = commonFields.map(fieldHtml).join('');
   const addr = addressFields.map(fieldHtml).join('');
 
@@ -625,7 +649,7 @@ function serviceDetailPage(svc, session, settings) {
           ${commons}
           ${svc.noAddress ? '' : `<div class="fsec">पता — Address</div>
           ${addr}`}
-          ${svc.extraFields.length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
+          ${(svc.extraFields || []).length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
           ${extraFields}
           <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents</div>
           ${uploads}
@@ -692,6 +716,46 @@ function serviceDetailPage(svc, session, settings) {
     var chk = f.querySelector('[name=area]:checked');
     setArea(chk ? chk.value : 'rural');
   }
+  // बड़ी फोटो अपने आप छोटी करो (mobile photos 2-5 MB hote hain — server limit 4.5MB)
+  function compressFile(file){
+    return new Promise(function(res){
+      if(!file || !/^image\\//.test(file.type) || file.size < 1024*1024) return res(file);
+      if(!window.URL || !window.URL.createObjectURL || !window.DataTransfer) return res(file);
+      var img = new Image();
+      img.onload = function(){
+        try {
+          var max = 1600, w = img.naturalWidth, h = img.naturalHeight;
+          if(!w || !h){ URL.revokeObjectURL(img.src); return res(file); }
+          var r = Math.min(max/w, max/h, 1);
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w*r)); c.height = Math.max(1, Math.round(h*r));
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          c.toBlob(function(b){
+            URL.revokeObjectURL(img.src);
+            if (b && b.size < file.size) {
+              var nm = file.name.replace(/\\.[^.]+$/, '') + '.jpg';
+              try { res(new File([b], nm, {type:'image/jpeg'})); } catch(e2){ res(file); }
+            } else res(file);
+          }, 'image/jpeg', 0.82);
+        } catch(err){ try { URL.revokeObjectURL(img.src); } catch(e3){} res(file); }
+      };
+      img.onerror = function(){ res(file); };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  f.querySelectorAll('input[type=file]').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      var files = Array.prototype.slice.call(inp.files);
+      if(!files.length) return;
+      Promise.all(files.map(compressFile)).then(function(out){
+        try {
+          var dt = new DataTransfer();
+          out.forEach(function(x){ dt.items.add(x); });
+          inp.files = dt.files;
+        } catch(e){ /* purane browser — original files hi jayengi */ }
+      });
+    });
+  });
   f.addEventListener('submit', function(e){
   var f = this;
   var total = 0;

@@ -469,6 +469,17 @@ function settingsPage(settings) {
     </div>
 
     <div class="panel" style="margin-bottom:18px;">
+      <h2>${I.doc} Hero बैनर फोटो</h2>
+      <p style="font-size:13.5px; color:var(--muted); margin-bottom:12px;">चाहें तो होमपेज की पहली स्लाइड पर अपनी दुकान/पोस्टर की फोटो लगाएँ (JPG/PNG/WebP, 3 MB तक)। उसके बाद योजना स्लाइडें घूमती रहेंगी। फोटो न हो तो भी website पूरी तरह चलती है।</p>
+      ${settings.heroBanner ? `<img src="/hero-banner?ts=${Date.now()}" alt="current banner" style="max-width:100%; max-height:220px; border-radius:12px; border:1px solid var(--line); margin-bottom:12px; display:block;">` : ''}
+      <form method="POST" action="/admin/banner" enctype="multipart/form-data" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <input type="file" name="banner" accept="image/*" required style="font-size:13px;">
+        <button class="btn sm" type="submit">${settings.heroBanner ? 'बैनर बदलें' : 'बैनर अपलोड करें'}</button>
+      </form>
+      ${settings.heroBanner ? `<form method="POST" action="/admin/banner/remove" style="margin-top:10px;"><button class="btn sm danger" type="submit">बैनर हटाएँ</button></form>` : ''}
+    </div>
+
+    <div class="panel" style="margin-bottom:18px;">
       <h2>${I.doc} Hero बैनर स्लाइड (योजनाएँ)</h2>
       <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">होमपेज पर हर 4.5 सेकंड में स्लाइड बदलेगी। नाम खाली छोड़ देने पर वह स्लाइड हट जाएगी। 3–6 स्लाइड रखें।</p>
       ${rows}
