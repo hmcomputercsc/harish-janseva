@@ -64,6 +64,15 @@ const adminCss = `
 .pay-box.paid{background:#f0fdf4;}
 .pay-box h2{color:#92400e !important;}
 .pay-box.paid h2{color:#166534 !important;}
+/* एजेंट प्रबंधन */
+.ag-add{max-width:560px;}
+.ag-row{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin-bottom:14px;}
+.ag-grid{display:grid; grid-template-columns:1.4fr 1fr 1fr; gap:12px;}
+@media (max-width:720px){ .ag-grid{grid-template-columns:1fr;} }
+.ag-grid label{font-size:12.5px; color:var(--muted); font-weight:600; margin-bottom:4px; display:block;}
+.ag-grid input{width:100%; padding:9px 11px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
+.ag-foot{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:12px; padding-top:10px; border-top:1px dashed var(--line);}
+.ag-danger{margin-left:auto; display:flex; gap:8px;}
 `;
 
 function shell(title, body) {
@@ -159,6 +168,7 @@ function adminDashboard({ st, subs, filters }) {
       <small style="color:var(--muted)">सभी आवेदन (customer + agent) यहाँ हैं। एजेंट के भेजे आवेदन Approve/Reject करें — "देखें" पर क्लिक करें।</small>
     </div>
     <div class="acts">
+      <a class="btn sm" href="/admin/agents" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe;">👥 एजेंट बनाएँ / एजेंट प्रबंधन</a>
       <a class="btn sm orange" href="/admin/settings">⚙ Hero बैनर / UPI सेटिंग्स</a>
       <a class="btn sm out" href="/" target="_blank">Website dekhein</a>
       <a class="btn sm out" href="/admin/export.csv">Excel (CSV) Download</a>
@@ -505,6 +515,67 @@ function settingsPage(settings) {
   return shell('सेटिंग्स', body);
 }
 
+// ---------- एजेंट प्रबंधन (admin se agents banana) ----------
+function agentsPage({ agents, counts, msg }) {
+  const rows = (agents || []).map((a) => {
+    const cnt = (counts && counts[a.username]) || 0;
+    return `
+    <div class="ag-row">
+      <form method="POST" action="/admin/agents/update">
+        <input type="hidden" name="username" value="${esc(a.username)}">
+        <div class="ag-grid">
+          <div><label>एजेंट का नाम (दुकानदार / आदमी का नाम)</label><input name="name" value="${esc(a.name || '')}" maxlength="60"></div>
+          <div><label>Agent ID (username)</label><input value="${esc(a.username)}" disabled style="background:#f1f5f9;color:#64748b;"></div>
+          <div><label>नया Password (खाली छोड़ें = पुराना रहेगा)</label><input name="password" type="text" placeholder="••••••" maxlength="30"></div>
+        </div>
+        <div class="ag-foot">
+          <span class="agent-tag">${a.active ? '🟢 चालू' : '🔴 ब्लॉक'}</span>
+          <span style="color:var(--muted); font-size:13px;">इस एजेंट के आवेदन: <b>${cnt}</b></span>
+          <button class="btn sm" type="submit">नाम/पासवर्ड सेव करें</button>
+          <div class="ag-danger">
+            <button class="btn sm ${a.active ? 'danger' : ''}" type="submit" formaction="/admin/agents/update" onclick="this.form.active.value='${a.active ? '0' : '1'}';">${a.active ? 'ब्लॉक करें' : 'फिर चालू करें'}</button>
+            <button class="btn sm danger" type="submit" formaction="/admin/agents/delete" onclick="return confirm('एजेंट ${esc(a.username)} हटाएँ? उसके पुराने आवेदन सुरक्षित रहेंगे।');">हटाएँ</button>
+          </div>
+        </div>
+        <input type="hidden" name="active" value="">
+      </form>
+    </div>`;
+  }).join('');
+
+  const body = `
+<div class="adm-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>एजेंट प्रबंधन — Agent Management</h1>
+      <small style="color:var(--muted)">यहाँ से नया एजेंट बनाएँ। एजेंट को उसका <b>username (मोबाइल नंबर) + password</b> दे दें — वह <a href="/login" target="_blank">/login</a> से भरेगा। एजेंट जो भी फॉर्म भरेगा वह आवेदन उसी Agent ID पर रिकॉर्ड होगा और आपको हर आवेदन में "किसने भेजा" दिखेगा। एजेंट अपना पूरा रिकॉर्ड अपने पैनल में भी देख सकता है।</small>
+    </div>
+    <div class="acts">
+      <a class="btn sm out" href="/admin">← Dashboard</a>
+      <a class="btn sm danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  ${msg ? `<div class="ok" style="margin-bottom:16px;">${esc(msg)}</div>` : ''}
+
+  <div class="panel ag-add" style="margin-bottom:20px;">
+    <h2>➕ नया एजेंट बनाएँ</h2>
+    <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">Username = एजेंट का 10 अंक का मोबाइल नंबर (यही उसकी Agent ID बनेगी)। Password कम से कम 4 अक्षर का। नाम optional है।</p>
+    <form method="POST" action="/admin/agents/add">
+      <div class="ag-grid">
+        <div><label>एजेंट का नाम (optional)</label><input name="name" placeholder="जैसे: रामू जी" maxlength="60"></div>
+        <div><label>Username (मोबाइल नंबर) <i style="color:#dc2626">*</i></label><input name="username" required pattern="\\d{10}" inputmode="numeric" placeholder="10 अंक का मोबाइल"></div>
+        <div><label>Password <i style="color:#dc2626">*</i></label><input name="password" required minlength="4" maxlength="30" placeholder="कम से कम 4 अक्षर"></div>
+      </div>
+      <button class="btn" type="submit" style="margin-top:14px;">एजेंट बनाएँ ✅</button>
+    </form>
+  </div>
+
+  <h2 style="font-size:18px; color:var(--blue); margin:6px 0 14px;">सभी एजेंट (${(agents || []).length})</h2>
+  ${rows || '<div class="panel" style="text-align:center; color:var(--muted); padding:26px;">अभी कोई एजेंट नहीं है — ऊपर से बनाएँ।</div>'}
+</div>`;
+  return shell('एजेंट प्रबंधन', body);
+}
+
 function baseCss() {
   return require('./views').css + `
 /* agent panel: form grid */
@@ -522,4 +593,4 @@ function baseCss() {
 `;
 }
 
-module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage };
+module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage, agentsPage };

@@ -25,12 +25,31 @@ function normalizePay(s) {
   else if (s) s.payStatus = 'udhar';
 }
 
+// ---------- एजेंट स्टोर ----------
+// Admin panel ke "एजेंट प्रबंधन" page se banaye jaate hain.
+// Pehli baar (naya db) banne par ye 2 default agents khud ban jaate hain —
+// uske baad admin chahe to add/block/delete/edit kar sakta hai.
+const DEFAULT_AGENTS = [
+  { username: '9528183874', password: '251306', name: 'एजेंट — 9528183874' },
+  { username: '6398951587', password: '251306', name: 'एजेंट — 6398951587' },
+];
+
 async function load() {
   const text = await storage.readText(DB_KEY);
   let db = null;
   try { db = text ? JSON.parse(text) : null; } catch (e) { db = null; }
   if (!db || !Array.isArray(db.submissions)) db = { submissions: [], counter: 0 };
   if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  if (!Array.isArray(db.agents)) db.agents = [];
+  // sirf pehli baar seed karo (admin ne baad me agent delete kiya to dobara na bane)
+  if (!db.agentsSeeded) {
+    DEFAULT_AGENTS.forEach((d) => {
+      if (!db.agents.some((a) => a.username === d.username)) {
+        db.agents.push({ username: d.username, password: d.password, name: d.name, active: true, createdAt: new Date().toISOString() });
+      }
+    });
+    db.agentsSeeded = true;
+  }
   db.submissions.forEach(normalizePay);
   return db;
 }
@@ -224,6 +243,72 @@ function saveSettings(patch) {
   });
 }
 
+// ---------- एजेंट प्रबंधन (admin ke liye) ----------
+async function listAgents() {
+  const db = await load();
+  return db.agents.slice().sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+}
+
+async function findAgent(username) {
+  const db = await load();
+  return db.agents.find((a) => a.username === String(username || '').trim()) || null;
+}
+
+// har agent ne kitne aavedan jame kiye (admin list me dikhane ke liye)
+async function agentCounts() {
+  const db = await load();
+  const map = {};
+  db.submissions.forEach((s) => {
+    const p = s.agent && s.agent.phone;
+    if (p) map[p] = (map[p] || 0) + 1;
+  });
+  return map;
+}
+
+function addAgent({ username, password, name }) {
+  return atomically((db) => {
+    const un = String(username || '').trim();
+    if (!/^\d{10}$/.test(un)) throw new Error('Username 10 अंक का मोबाइल नंबर होना चाहिए।');
+    if (db.agents.some((a) => a.username === un)) throw new Error('इस username (' + un + ') से एजेंट पहले से मौजूद है।');
+    const pw = String(password || '').trim();
+    if (pw.length < 4) throw new Error('Password कम से कम 4 अक्षर का रखें।');
+    const ag = {
+      username: un,
+      password: pw,
+      name: String(name || '').trim().slice(0, 60) || ('एजेंट — ' + un),
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    db.agents.push(ag);
+    return ag;
+  });
+}
+
+function updateAgent(username, patch) {
+  return atomically((db) => {
+    const a = db.agents.find((x) => x.username === String(username || '').trim());
+    if (!a) throw new Error('एजेंट नहीं मिला।');
+    if (patch.name !== undefined && String(patch.name).trim()) a.name = String(patch.name).trim().slice(0, 60);
+    if (patch.password !== undefined && String(patch.password).trim()) {
+      const pw = String(patch.password).trim();
+      if (pw.length < 4) throw new Error('Password कम से कम 4 अक्षर का रखें।');
+      a.password = pw.slice(0, 30);
+    }
+    if (patch.active !== undefined) a.active = Boolean(patch.active);
+    a.updatedAt = new Date().toISOString();
+    return a;
+  });
+}
+
+function deleteAgent(username) {
+  return atomically((db) => {
+    const i = db.agents.findIndex((x) => x.username === String(username || '').trim());
+    if (i === -1) throw new Error('एजेंट नहीं मिला।');
+    db.agents.splice(i, 1);
+    return true;
+  });
+}
+
 module.exports = {
   DEFAULT_SLIDES,
   createSubmission,
@@ -239,4 +324,10 @@ module.exports = {
   stats,
   getSettings,
   saveSettings,
+  listAgents,
+  findAgent,
+  addAgent,
+  updateAgent,
+  deleteAgent,
+  agentCounts,
 };

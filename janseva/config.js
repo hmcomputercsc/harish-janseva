@@ -21,11 +21,13 @@ module.exports = {
   TIMING: 'सोमवार – रविवार, सुबह 9:00 – शाम 7:00',
   STATE_DEFAULT: 'उत्तर प्रदेश',
 
-  // LOGIN ACCOUNTS (username = mobile number, password)
-  // admin = sab kuch dekh sakta hai (approve/reject/CSV), agent = sirf apna kaam
+  // LOGIN ACCOUNTS
+  // admin = sab kuch dekh sakta hai (approve/reject/CSV/agents banana)
+  // AGENTS ab config me NAHI hain — admin panel ke "एजेंट प्रबंधन" page se
+  // banaye jaate hain aur data/db.json me save hote hain (db.js DEFAULT_AGENTS
+  // me 2 default agents hain: 9528183874/251306 aur 6398951587/251306).
   USERS: {
     '7835908508': { password: '251306121', role: 'admin', name: 'हर्षिश — सुपर एडमिन' },
-    '9528183874': { password: '251306',    role: 'agent', name: 'एजेंट — 9528183874' },
   },
   ADMIN_SECRET: 'hjs-9f4c2e71a8b35d06-secret',
 

@@ -95,6 +95,8 @@ function handleMulterErr(err, res, backHref) {
 }
 
 // ---------- login session (admin + agent) ----------
+// NOTE: admin config.USERS me hai, agents ab DB (db.agents) me hain —
+// isliye session verify async hai (agents admin panel se dynamic banate hain).
 const COOKIE = 'hjs_session';
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -105,7 +107,7 @@ function makeToken(user, role) {
   return `${data}.${sig}`;
 }
 
-function getSession(req) {
+async function getSession(req) {
   const cookie = req.headers.cookie || '';
   const m = cookie.split(/;\s*/).find((c) => c.startsWith(COOKIE + '='));
   if (!m) return null;
@@ -117,48 +119,60 @@ function getSession(req) {
   if (!['admin', 'agent'].includes(role)) return null;
   const expect = crypto.createHmac('sha256', config.ADMIN_SECRET).update(`${user}.${role}.${exp}`).digest('hex');
   if (sig !== expect) return null;
-  const u = config.USERS[user];
-  if (!u || u.role !== role) return null;
-  return { user, role, name: u.name };
+  if (role === 'admin') {
+    const u = config.USERS[user];
+    if (!u || u.role !== 'admin') return null;
+    return { user, role, name: u.name };
+  }
+  // agent — DB se check (admin ne banaya, block kiya ya delete kiya ho to turant asar)
+  const a = await db.findAgent(user);
+  if (!a || !a.active) return null;
+  return { user, role, name: a.name || ('एजेंट — ' + user) };
 }
 
-function requireAdmin(req, res, next) {
-  const s = getSession(req);
+const requireAdmin = wrap(async (req, res, next) => {
+  const s = await getSession(req);
   if (s && s.role === 'admin') return next();
   return res.redirect('/login');
-}
-function requireAgent(req, res, next) {
-  const s = getSession(req);
+});
+const requireAgent = wrap(async (req, res, next) => {
+  const s = await getSession(req);
   if (s && s.role === 'agent') return next();
   if (s) return res.redirect('/admin'); // admin ko agent panel nahi
   return res.redirect('/login');
-}
-function requireLogin(req, res, next) {
-  if (getSession(req)) return next();
+});
+const requireLogin = wrap(async (req, res, next) => {
+  if (await getSession(req)) return next();
   return res.redirect('/login');
-}
+});
 function setSessionCookie(req, res, token) {
   const secure = (req.secure || IS_VERCEL) ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${WEEK / 1000}`);
 }
 
 // ---------- login routes ----------
-app.get('/login', (req, res) => {
-  const s = getSession(req);
+app.get('/login', wrap(async (req, res) => {
+  const s = await getSession(req);
   if (s) return res.redirect(s.role === 'admin' ? '/admin' : '/agent');
   res.send(adminViews.loginPage());
-});
+}));
 
-app.post('/login', (req, res) => {
+app.post('/login', wrap(async (req, res) => {
   const username = (req.body.username || '').toString().trim();
   const password = (req.body.password || '').toString();
-  const u = config.USERS[username];
-  if (u && u.password === password) {
-    setSessionCookie(req, res, makeToken(username, u.role));
-    return res.redirect(u.role === 'admin' ? '/admin' : '/agent');
+  // pehle admin check karo (config), phir DB wale agents
+  const au = config.USERS[username];
+  if (au && au.role === 'admin' && au.password === password) {
+    setSessionCookie(req, res, makeToken(username, 'admin'));
+    return res.redirect('/admin');
+  }
+  const ag = await db.findAgent(username);
+  if (ag && ag.active && ag.password === password) {
+    setSessionCookie(req, res, makeToken(username, 'agent'));
+    return res.redirect('/agent');
   }
   res.send(adminViews.loginPage('गलत username या password! फिर से try करें।'));
-});
+}));
 
 app.get('/logout', (req, res) => {
   res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Max-Age=0`);
@@ -234,7 +248,7 @@ app.post('/api/apply/:slug', (req, res, next) => {
 
 async function applyHandler(req, res, svc) {
   if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
-  const session = getSession(req);
+  const session = await getSession(req);
 
   const fields = {};
   fieldDefs.forEach((f) => (fields[f.name] = (req.body[f.name] || '').toString().trim()));
@@ -315,7 +329,7 @@ app.get('/admin', requireAdmin, wrap(async (req, res) => {
 }));
 
 app.post('/admin/approve/:id', requireAdmin, wrap(async (req, res) => {
-  const session = getSession(req);
+  const session = await getSession(req);
   await db.approveSubmission(req.params.id, session ? session.user : 'admin');
   res.redirect('/admin');
 }));
@@ -474,9 +488,56 @@ function fieldLabelSafe(k) {
   return k;
 }
 
+// ---------- एजेंट प्रबंधन (admin se agents banana/hatana) ----------
+app.get('/admin/agents', requireAdmin, wrap(async (req, res) => {
+  const agents = await db.listAgents();
+  const counts = await db.agentCounts();
+  res.send(adminViews.agentsPage({ agents, counts, msg: (req.query.msg || '').toString() }));
+}));
+
+app.post('/admin/agents/add', requireAdmin, wrap(async (req, res) => {
+  let msg = 'एजेंट बन गया ✅ — अब यही username + password एजेंट को दे दें। एजेंट /login से भरेगा और हर फॉर्म उसी Agent ID पर रिकॉर्ड होगा।';
+  try {
+    await db.addAgent({
+      username: (req.body.username || '').toString(),
+      password: (req.body.password || '').toString(),
+      name: (req.body.name || '').toString(),
+    });
+  } catch (e) {
+    msg = '❌ ' + ((e && e.message) || 'एजेंट नहीं बन सका।');
+  }
+  res.redirect('/admin/agents?msg=' + encodeURIComponent(msg));
+}));
+
+app.post('/admin/agents/update', requireAdmin, wrap(async (req, res) => {
+  let msg = 'एजेंट की जानकारी सेव हो गई ✅';
+  try {
+    const patch = {
+      name: (req.body.name || '').toString(),
+      password: (req.body.password || '').toString(),
+    };
+    // sirf tab active badlo jab request me active field aaya ho (row-save me na badle)
+    if (req.body.active !== undefined && req.body.active !== '') patch.active = String(req.body.active) === '1';
+    await db.updateAgent((req.body.username || '').toString(), patch);
+  } catch (e) {
+    msg = '❌ ' + ((e && e.message) || 'बदलाव नहीं हुआ।');
+  }
+  res.redirect('/admin/agents?msg=' + encodeURIComponent(msg));
+}));
+
+app.post('/admin/agents/delete', requireAdmin, wrap(async (req, res) => {
+  let msg = 'एजेंट हटा दिया गया — उसके पुराने आवेदन सुरक्षित रहेंगे।';
+  try {
+    await db.deleteAgent((req.body.username || '').toString());
+  } catch (e) {
+    msg = '❌ ' + ((e && e.message) || 'नहीं हट सका।');
+  }
+  res.redirect('/admin/agents?msg=' + encodeURIComponent(msg));
+}));
+
 // ---------- AGENT panel (sirf apna kaam) ----------
 app.get('/agent', requireAgent, wrap(async (req, res) => {
-  const session = getSession(req);
+  const session = await getSession(req);
   const st = await db.stats(session.user);
   const filters = {
     service: (req.query.service || '').toString(),
@@ -490,7 +551,7 @@ app.get('/agent', requireAgent, wrap(async (req, res) => {
 
 // फीस नकद/उधार mark (agent — sirf apna aavedan)
 app.post('/agent/pay/:id', requireAgent, wrap(async (req, res) => {
-  const session = getSession(req);
+  const session = await getSession(req);
   const sub = await db.getById(req.params.id);
   if (!sub || !sub.agent || sub.agent.phone !== (session && session.user)) {
     return res.status(403).send(views.errorPage('यह आवेदन आपका नहीं है।', '/agent'));
@@ -504,7 +565,7 @@ app.post('/agent/pay/:id', requireAgent, wrap(async (req, res) => {
 }));
 
 app.get('/agent/detail/:id', requireAgent, wrap(async (req, res) => {
-  const session = getSession(req);
+  const session = await getSession(req);
   const sub = await db.getById(req.params.id);
   if (!sub) return res.status(404).send(views.errorPage('आवेदन नहीं मिला।', '/agent'));
   if (!sub.agent || sub.agent.phone !== session.user) {
