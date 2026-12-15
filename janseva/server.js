@@ -179,6 +179,34 @@ app.get('/logout', (req, res) => {
   res.redirect('/');
 });
 
+// ---------- एजेंट बनें (public agent signup — बाहर से कोई भी जुड़ सकता है) ----------
+const ADMIN_USERNAME = Object.keys(config.USERS)[0];
+
+app.get('/agent-banein', (req, res) => {
+  res.send(views.agentSignupPage({ rate: config.DEFAULT_COMMISSION }));
+});
+
+app.post('/agent-banein', wrap(async (req, res) => {
+  const name = (req.body.name || '').toString().trim();
+  const username = (req.body.username || '').toString().trim();
+  const password = (req.body.password || '').toString().trim();
+  const rate = config.DEFAULT_COMMISSION || 20;
+  const fail = (msg) => res.send(views.agentSignupPage({ err: msg, rate }));
+  if (!name) return fail('आपका नाम ज़रूरी है।');
+  if (!/^\d{10}$/.test(username)) return fail('मोबाइल नंबर 10 अंक का होना चाहिए।');
+  if (username === ADMIN_USERNAME) return fail('यह नंबर एडमिन का है — एजेंट के लिए अपना दूसरा मोबाइल नंबर चुनें।');
+  if (password.length < 4) return fail('Password कम से कम 4 अक्षर का रखें।');
+  let ag;
+  try {
+    ag = await db.addAgent({ username, password, name, via: 'self', rate });
+  } catch (e) {
+    return fail((e && e.message) || 'एजेंट खाता नहीं बन सका। थोड़ी देर में दोबारा कोशिश करें।');
+  }
+  // turant login karke agent panel par bhejo — wahan se hi wo forms bharega
+  setSessionCookie(req, res, makeToken(ag.username, 'agent'));
+  res.redirect(303, '/agent');
+}));
+
 // ---------- customer pages ----------
 app.get('/', wrap(async (req, res) => {
   res.send(views.homePage(services, await db.getSettings()));
@@ -373,23 +401,42 @@ app.get('/admin/detail/:id', requireAdmin, wrap(async (req, res) => {
 }));
 
 // ---------- सेटिंग्स: hero बैनर + UPI ----------
-// form urlencoded YA multipart dono accept karo (multer.none fields parse karta hai)
-const formFieldsOnly = multer().none();
+// form urlencoded YA multipart dono accept karo (multer fields parse karta hai,
+// slide photos bhi isi form se aate hain)
+const slideImgFields = Array.from({ length: 6 }, (_, i) => ({ name: 'slideImg' + i, maxCount: 1 }));
+const uploadSlide = multer({
+  storage: multer.memoryStorage(), // dono modes me buffer — filename hum khud 'slide-...' rakhte hain
+  limits: { fileSize: 3 * 1024 * 1024, files: 6 },
+  fileFilter: (req, file, cb) => {
+    if (/^\.(jpe?g|png|webp)$/i.test(path.extname(file.originalname))) cb(null, true);
+    else cb(new Error('स्लाइड के लिए सिर्फ फोटो (JPG/PNG/WebP) चलेगी।'));
+  },
+});
 app.get('/admin/settings', requireAdmin, wrap(async (req, res) => {
   res.send(adminViews.settingsPage(await db.getSettings()));
 }));
 
-app.post('/admin/settings', requireAdmin, formFieldsOnly, wrap(async (req, res) => {
+app.post('/admin/settings', requireAdmin, uploadSlide.fields(slideImgFields), wrap(async (req, res) => {
   const heroSlides = [];
   for (let i = 0; i < 6; i++) {
     const title = (req.body['slideTitle' + i] || '').toString().trim();
     if (!title) continue;
+    // purani photo rakhо, nayi upload hui to usse badlo
+    let img = (req.body['slideImgKeep' + i] || '').toString().trim();
+    const up = (req.files && req.files['slideImg' + i] && req.files['slideImg' + i][0]) || null;
+    if (up) {
+      const ext = (path.extname(up.originalname).toLowerCase().match(/^\.(jpe?g|png|webp)$/i) || ['.jpg'])[0];
+      const fname = 'slide-' + i + '-' + Date.now() + ext;
+      await storage.putFile(fname, up.buffer, up.mimetype); // local: disk, Vercel: blob
+      img = 'uploads/' + fname;
+    }
     heroSlides.push({
       badge: (req.body['slideBadge' + i] || '').toString().trim().slice(0, 60),
       title: title.slice(0, 90),
       sub: (req.body['slideSub' + i] || '').toString().trim().slice(0, 200),
       cta: (req.body['slideCta' + i] || '').toString().trim() || '/sevayen',
       ctaLabel: (req.body['slideLabel' + i] || '').toString().trim() || 'अभी आवेदन करें',
+      img,
     });
   }
   await db.saveSettings({
@@ -429,6 +476,23 @@ app.post('/admin/banner/remove', requireAdmin, wrap(async (req, res) => {
   res.redirect('/admin/settings');
 }));
 
+// public slide photos (hero slides ki admin-uploaded ya seed photos)
+app.get('/slide-img/:name', wrap(async (req, res) => {
+  const f = path.basename(String(req.params.name || ''));
+  if (!f || !/^slide-/i.test(f)) return res.status(404).send('no image');
+  const ext = f.toLowerCase().split('.').pop();
+  const type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  try {
+    const buf = await storage.getFile(f);
+    if (!buf) return res.status(404).send('no image');
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(buf);
+  } catch (e) {
+    res.status(404).send('no image');
+  }
+}));
+
 // public hero banner (sirf current banner file — customer docs /uploads me hi login-protected hain)
 app.get('/hero-banner', wrap(async (req, res) => {
   const st = await db.getSettings();
@@ -452,7 +516,7 @@ app.get('/admin/export.csv', requireAdmin, wrap(async (req, res) => {
   if (!allFieldNames.includes('applicant_type')) allFieldNames.push('applicant_type');
   if (!allFieldNames.includes('area')) allFieldNames.push('area');
 
-  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Source', 'Agent', 'Fees', 'फीस स्थिति', 'फीस राशि (₹)']
+  const header = ['Receipt No', 'Date', 'Service', 'Status', 'Source', 'Agent', 'Fees', 'फीस स्थिति', 'फीस राशि (₹)', 'कमीशन (₹)']
     .concat(allFieldNames.map(fieldLabelSafe)).concat(['Documents']);
   const rows = subs.map((s) => {
     const svc = services.find((x) => x.slug === s.serviceSlug);
@@ -467,6 +531,7 @@ app.get('/admin/export.csv', requireAdmin, wrap(async (req, res) => {
       svc ? svc.fee : '',
       s.payStatus === 'nakad' ? 'नकद' : 'उधार',
       s.payAmount || '',
+      s.agent ? (Number(s.commission) || 0) : '',
     ].concat(allFieldNames.map((n) => s.fields[n] || '')).concat([(s.docs || []).map((d) => d.label).join(' | ')]);
   });
   const esc2 = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -496,12 +561,13 @@ app.get('/admin/agents', requireAdmin, wrap(async (req, res) => {
 }));
 
 app.post('/admin/agents/add', requireAdmin, wrap(async (req, res) => {
-  let msg = 'एजेंट बन गया ✅ — अब यही username + password एजेंट को दे दें। एजेंट /login से भरेगा और हर फॉर्म उसी Agent ID पर रिकॉर्ड होगा।';
+  let msg = 'एजेंट बन गया ✅ — अब यही username + password एजेंट को दे दें। एजेंट /login से भरेगा और हर फॉर्म उसी Agent ID पर रिकॉर्ड होगा (कमीशन ₹' + ((Number(req.body.rate) || config.DEFAULT_COMMISSION || 20)) + '/फॉर्म)।';
   try {
     await db.addAgent({
       username: (req.body.username || '').toString(),
       password: (req.body.password || '').toString(),
       name: (req.body.name || '').toString(),
+      rate: (req.body.rate || '').toString(),
     });
   } catch (e) {
     msg = '❌ ' + ((e && e.message) || 'एजेंट नहीं बन सका।');
@@ -515,6 +581,7 @@ app.post('/admin/agents/update', requireAdmin, wrap(async (req, res) => {
     const patch = {
       name: (req.body.name || '').toString(),
       password: (req.body.password || '').toString(),
+      rate: (req.body.rate || '').toString(),
     };
     // sirf tab active badlo jab request me active field aaya ho (row-save me na badle)
     if (req.body.active !== undefined && req.body.active !== '') patch.active = String(req.body.active) === '1';
@@ -539,6 +606,8 @@ app.post('/admin/agents/delete', requireAdmin, wrap(async (req, res) => {
 app.get('/agent', requireAgent, wrap(async (req, res) => {
   const session = await getSession(req);
   const st = await db.stats(session.user);
+  const ag = await db.findAgent(session.user);
+  const earn = await db.agentEarnings(session.user);
   const filters = {
     service: (req.query.service || '').toString(),
     status: (req.query.status || '').toString(),
@@ -546,7 +615,13 @@ app.get('/agent', requireAgent, wrap(async (req, res) => {
     q: (req.query.q || '').toString().trim(),
   };
   const subs = await db.listSubmissions({ ...filters, agent: session.user });
-  res.send(adminViews.agentDashboard({ st, subs, filters, agentName: session.name, agentPhone: session.user }));
+  res.send(adminViews.agentDashboard({
+    st, subs, filters,
+    agentName: session.name,
+    agentPhone: session.user,
+    agentRate: (ag && ag.rate != null) ? ag.rate : config.DEFAULT_COMMISSION,
+    agentEarned: earn.commission,
+  }));
 }));
 
 // फीस नकद/उधार mark (agent — sirf apna aavedan)

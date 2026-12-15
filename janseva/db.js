@@ -11,12 +11,14 @@ const storage = require('./storage');
 const DB_KEY = 'data/db.json';
 
 // Default hero slides (admin ne banaya nahi to ye ghoomenge)
+// img = फोटो wali slide (public/banner-assets/ me b6 banner photos hain)
 const DEFAULT_SLIDES = [
-  { badge: 'नई योजना — उत्तर प्रदेश', title: 'मुख्यमंत्री कमल योजना', sub: 'UP की महिलाओं को हर महीने ₹1,000 सीधे बैंक खाते में — रजिस्ट्रेशन शुरू!', cta: '/seva/kamal-yojana', ctaLabel: 'अभी आवेदन करें' },
-  { badge: 'बिना OTP', title: 'PAN कार्ड — Without OTP', sub: 'सिर्फ आधार + फोटो भेजें, बाकी फॉर्म हम भर देंगे। ePAN जल्दी घर पर।', cta: '/seva/pan-card', ctaLabel: 'PAN आवेदन करें' },
-  { badge: 'श्रमिक योजना', title: 'ई-श्रम कार्ड', sub: '₹2 लाख का बीमा और सरकारी योजनाओं का लाभ — 10 मिनट में आवेदन।', cta: '/seva/e-shram', ctaLabel: 'आवेदन करें' },
-  { badge: 'बेटी के लिए', title: 'कन्या सुमंगला योजना', sub: 'बेटी के भविष्य के लिए सरकारी सहायता राशि — आज ही आवेदन करें।', cta: '/seva/kanya-sumangala', ctaLabel: 'आवेदन करें' },
-  { badge: 'व्यापार', title: 'GST रजिस्ट्रेशन — 1 घंटे में', sub: 'व्यापार शुरू करने के लिए GST नंबर — आज ही बनवाएँ।', cta: '/seva/gst', ctaLabel: 'GST बनवाएँ' },
+  { badge: 'नई योजना — उत्तर प्रदेश', title: 'मुख्यमंत्री कमल योजना', sub: 'UP की महिलाओं को हर महीने ₹1,000 सीधे बैंक खाते में — रजिस्ट्रेशन शुरू!', cta: '/seva/kamal-yojana', ctaLabel: 'अभी आवेदन करें', img: '/banner-assets/b1.jpg' },
+  { badge: 'बिना OTP', title: 'PAN कार्ड — Without OTP', sub: 'सिर्फ आधार + फोटो भेजें, बाकी फॉर्म हम भर देंगे। ePAN जल्दी घर पर।', cta: '/seva/pan-card', ctaLabel: 'PAN आवेदन करें', img: '/banner-assets/b2.jpg' },
+  { badge: 'श्रमिक योजना', title: 'ई-श्रम कार्ड', sub: '₹2 लाख का बीमा और सरकारी योजनाओं का लाभ — 10 मिनट में आवेदन।', cta: '/seva/e-shram', ctaLabel: 'आवेदन करें', img: '/banner-assets/b3.jpg' },
+  { badge: 'बेटी के लिए', title: 'कन्या सुमंगला योजना', sub: 'बेटी के भविष्य के लिए सरकारी सहायता राशि — आज ही आवेदन करें।', cta: '/seva/kanya-sumangala', ctaLabel: 'आवेदन करें', img: '/banner-assets/b4.jpg' },
+  { badge: 'व्यापार', title: 'GST रजिस्ट्रेशन — 1 घंटे में', sub: 'व्यापार शुरू करने के लिए GST नंबर — आज ही बनवाएँ।', cta: '/seva/gst', ctaLabel: 'GST बनवाएँ', img: '/banner-assets/b5.jpg' },
+  { badge: 'किसान योजना', title: 'प्रधानमंत्री किसान सम्मान निधि', sub: '₹6,000 प्रति वर्ष सीधे किसान के खाते में — नई किस्त के लिए आवेदन/ई-केवाईसी कराएँ।', cta: '/sevayen', ctaLabel: 'अभी आवेदन करें', img: '/banner-assets/b6.jpg' },
 ];
 
 // purani values ('paid'/'pending') ko naye नकद/उधार me badlo
@@ -34,6 +36,8 @@ const DEFAULT_AGENTS = [
   { username: '6398951587', password: '251306', name: 'एजेंट — 6398951587' },
 ];
 
+// (rate har agent par config.DEFAULT_COMMISSION se aata hai)
+
 async function load() {
   const text = await storage.readText(DB_KEY);
   let db = null;
@@ -45,7 +49,15 @@ async function load() {
   if (!db.agentsSeeded) {
     DEFAULT_AGENTS.forEach((d) => {
       if (!db.agents.some((a) => a.username === d.username)) {
-        db.agents.push({ username: d.username, password: d.password, name: d.name, active: true, createdAt: new Date().toISOString() });
+        db.agents.push({
+          username: d.username,
+          password: d.password,
+          name: d.name,
+          rate: config.DEFAULT_COMMISSION || 20,
+          via: 'admin',
+          active: true,
+          createdAt: new Date().toISOString(),
+        });
       }
     });
     db.agentsSeeded = true;
@@ -91,6 +103,12 @@ function createSubmission({ serviceSlug, serviceName, fields, docs, agent, paySt
       docs: docs || [],
       // agent/admin ne submit kiya -> pehle super admin ki approval chahiye
       agent: agent ? { phone: agent.phone, name: agent.name || '' } : null,
+      // COMMISSION: agent ke us-vaqt ke rate ka snapshot (admin badle to purane record na badle)
+      commission: (() => {
+        if (!agent) return 0;
+        const ag = (db.agents || []).find((x) => x.username === agent.phone);
+        return ag ? (Number(ag.rate) || config.DEFAULT_COMMISSION || 20) : (config.DEFAULT_COMMISSION || 20);
+      })(),
       status: agent ? 'approval_pending' : 'pending',
       // फीस: online (UPI स्क्रीनशॉट सहित) = नकद | एजेंट/दुकान = उधार (बाद में बदलें)
       payStatus: payStatus === 'nakad' ? 'nakad' : 'udhar',
@@ -254,18 +272,37 @@ async function findAgent(username) {
   return db.agents.find((a) => a.username === String(username || '').trim()) || null;
 }
 
-// har agent ne kitne aavedan jame kiye (admin list me dikhane ke liye)
+// har agent ne kitne aavedan jame kiye + kitna commission kamaya (admin list me dikhane ke liye)
+// returns: { [phone]: { count, commission } }
 async function agentCounts() {
   const db = await load();
   const map = {};
   db.submissions.forEach((s) => {
     const p = s.agent && s.agent.phone;
-    if (p) map[p] = (map[p] || 0) + 1;
+    if (!p) return;
+    if (!map[p]) map[p] = { count: 0, commission: 0 };
+    map[p].count += 1;
+    map[p].commission += Number(s.commission) || 0;
   });
   return map;
 }
 
-function addAgent({ username, password, name }) {
+// ek agent ke total forms + commission (agent panel ke liye)
+async function agentEarnings(phone) {
+  const db = await load();
+  let count = 0, commission = 0, today = 0;
+  const todayStr = new Date().toDateString();
+  db.submissions.forEach((s) => {
+    if (!s.agent || s.agent.phone !== String(phone)) return;
+    count += 1;
+    commission += Number(s.commission) || 0;
+    if (new Date(s.createdAt).toDateString() === todayStr) today += 1;
+  });
+  return { count, commission, today };
+}
+
+// via: 'admin' (panel se bana) | 'self' (website ke एजेंट बनें page se khud juda)
+function addAgent({ username, password, name, via, rate }) {
   return atomically((db) => {
     const un = String(username || '').trim();
     if (!/^\d{10}$/.test(un)) throw new Error('Username 10 अंक का मोबाइल नंबर होना चाहिए।');
@@ -276,6 +313,8 @@ function addAgent({ username, password, name }) {
       username: un,
       password: pw,
       name: String(name || '').trim().slice(0, 60) || ('एजेंट — ' + un),
+      rate: Math.max(0, Math.min(Number(rate) || config.DEFAULT_COMMISSION || 20, 10000)),
+      via: via === 'self' ? 'self' : 'admin',
       active: true,
       createdAt: new Date().toISOString(),
     };
@@ -289,6 +328,10 @@ function updateAgent(username, patch) {
     const a = db.agents.find((x) => x.username === String(username || '').trim());
     if (!a) throw new Error('एजेंट नहीं मिला।');
     if (patch.name !== undefined && String(patch.name).trim()) a.name = String(patch.name).trim().slice(0, 60);
+    if (patch.rate !== undefined && String(patch.rate).trim() !== '') {
+      const r = Number(String(patch.rate).replace(/[^\d.]/g, ''));
+      if (!isNaN(r)) a.rate = Math.max(0, Math.min(r, 10000));
+    }
     if (patch.password !== undefined && String(patch.password).trim()) {
       const pw = String(patch.password).trim();
       if (pw.length < 4) throw new Error('Password कम से कम 4 अक्षर का रखें।');
@@ -330,4 +373,5 @@ module.exports = {
   updateAgent,
   deleteAgent,
   agentCounts,
+  agentEarnings,
 };

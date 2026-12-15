@@ -3,7 +3,7 @@
 //  - Super admin: sab data, approval/reject, CSV, delete
 //  - Agent: sirf apne submit kiye kaam
 // ============================================================
-const { esc, I, badge, STATUS } = require('./views');
+const { esc, I, badge, STATUS, slideImgUrl } = require('./views');
 const config = require('./config');
 const { services } = require('./services');
 
@@ -110,7 +110,8 @@ function loginPage(error) {
     </div>
     <button class="btn" type="submit" style="width:100%; margin-top:14px;">Login करें</button>
   </form>
-  <p style="margin-top:14px; text-align:center;"><a href="/">← Website par wapas jayein</a></p>
+  <p style="margin-top:14px; text-align:center;"><a href="/agent-banein">नया एजेंट? फ्री में एजेंट बनें (₹0) →</a></p>
+  <p style="margin-top:6px; text-align:center;"><a href="/">← Website par wapas jayein</a></p>
 </div>`;
   return shell('Login', body);
 }
@@ -208,7 +209,9 @@ function adminDashboard({ st, subs, filters }) {
 }
 
 // ---------- AGENT dashboard (sirf apna kaam) ----------
-function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
+function agentDashboard({ st, subs, filters, agentName, agentPhone, agentRate, agentEarned }) {
+  const rate = Number(agentRate) || config.DEFAULT_COMMISSION || 20;
+  const earned = Number(agentEarned) || 0;
   const rows = subs.map((s) => {
     const svc = svcBySlug[s.serviceSlug];
     return `<tr>
@@ -218,6 +221,7 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
       <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
       <td>${badge(s.status)}${s.status === 'rejected' && s.rejectedReason ? `<br><small style="color:#b91c1c">कारण: ${esc(s.rejectedReason)}</small>` : ''}</td>
       <td>${payBadge(s)}</td>
+      <td style="white-space:nowrap;"><b style="color:var(--green)">₹${Number(s.commission) || 0}</b></td>
       <td>${(s.docs || []).length} फाइल</td>
       <td><a class="btn sm out" href="/agent/detail/${s.id}">देखें</a></td>
     </tr>`;
@@ -255,6 +259,17 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
     </div>
   </div>
 
+  <div class="svc-box" style="background:linear-gradient(135deg,#064e3b,#059669); border:none; color:#fff;">
+    <div class="svc-box-h" style="color:#fff; display:flex; align-items:center; gap:8px;">${I.rupee} मेरी कमाई — Commission</div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+      <div style="background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:14px; padding:14px 16px;"><b style="font-size:24px;">₹${earned}</b><br><small style="color:#d1fae5;">कुल कमीशन कमाया</small></div>
+      <div style="background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:14px; padding:14px 16px;"><b style="font-size:24px;">₹${rate}</b><br><small style="color:#d1fae5;">प्रति फॉर्म कमीशन दर</small></div>
+      <div style="background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:14px; padding:14px 16px;"><b style="font-size:24px;">${st.total}</b><br><small style="color:#d1fae5;">कुल फॉर्म भरे</small></div>
+      <div style="background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); border-radius:14px; padding:14px 16px;"><b style="font-size:24px;">₹${rate * (st.approval_pending || 0)}</b><br><small style="color:#d1fae5;">स्वीकृति का इंतज़ार (${st.approval_pending || 0} फॉर्म)</small></div>
+    </div>
+    <p style="font-size:12.5px; color:#d1fae5; margin-top:10px;">हर नया फॉर्म जमा होते ही ₹${rate} कमीशन आपके खाते में जुड़ जाता है। हिसाब दुकान से लें — यहाँ पूरा रिकॉर्ड है।</p>
+  </div>
+
   <div class="svc-box">
     <div class="svc-box-h">📝 कोई भी फॉर्म भरें — आपकी Agent ID (${esc(agentPhone)}) से जुड़ेगा</div>
     <div class="svc-mini-grid">${svcGrid}</div>
@@ -282,8 +297,8 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
 
   <div class="table-scroll">
   <table class="tbl">
-    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>फीस</th><th>Docs</th><th></th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
+    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>फीस</th><th>कमीशन</th><th>Docs</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
   </table>
   </div>
 </div>`;
@@ -455,8 +470,9 @@ function settingsPage(settings) {
   const rowStyle = 'border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;';
   let rows = '';
   for (let i = 0; i < 6; i++) {
-    const sl = slides[i] || { badge: '', title: '', sub: '', cta: '', ctaLabel: '' };
+    const sl = slides[i] || { badge: '', title: '', sub: '', cta: '', ctaLabel: '', img: '' };
     const hide = i >= Math.max(slides.length, 1) ? 'display:none; ' : '';
+    const curImg = slideImgUrl(sl.img || '');
     rows += `
     <div class="slide-row" style="${hide}${rowStyle}">
       <div class="form-grid">
@@ -465,6 +481,11 @@ function settingsPage(settings) {
         <div class="fg full"><label>छोटी जानकारी (1 लाइन)</label><input name="slideSub${i}" value="${esc(sl.sub || '')}" placeholder="जैसे: हर महीने ₹1000 सीधे महिलाओं के खाते में"></div>
         <div class="fg"><label>बटन का लिंक</label><input name="slideCta${i}" value="${esc(sl.cta || '')}" placeholder="/seva/kamal-yojana"></div>
         <div class="fg"><label>बटन का टेक्स्ट</label><input name="slideLabel${i}" value="${esc(sl.ctaLabel || '')}" placeholder="अभी आवेदन करें"></div>
+      </div>
+      <div style="display:flex; gap:14px; align-items:center; margin-top:10px; flex-wrap:wrap;">
+        <input type="hidden" name="slideImgKeep${i}" value="${esc(sl.img || '')}">
+        <label style="font-size:13px; color:var(--muted); font-weight:600;">स्लाइड की फोटो (योजना/पोस्टर): <input type="file" name="slideImg${i}" accept="image/*" style="font-size:13px;"></label>
+        ${curImg ? `<img src="${curImg}" alt="" style="max-width:160px; max-height:78px; border-radius:8px; border:1px solid var(--line);">` : '<span style="color:var(--muted); font-size:12.5px;">अभी फोटो नहीं — रंगीन ग्रेडिएंट बैनर दिखेगा</span>'}
       </div>
     </div>`;
   }
@@ -481,7 +502,7 @@ function settingsPage(settings) {
     </div>
   </div>
 
-  <form method="POST" action="/admin/settings">
+  <form method="POST" action="/admin/settings" enctype="multipart/form-data">
     <div class="panel" style="margin-bottom:18px;">
       <h2>${I.rupee} UPI ID (Online पेमेंट के लिए)</h2>
       <div class="fg" style="max-width:420px;">
@@ -503,8 +524,8 @@ function settingsPage(settings) {
     </div>
 
     <div class="panel" style="margin-bottom:18px;">
-      <h2>${I.doc} Hero बैनर स्लाइड (योजनाएँ)</h2>
-      <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">होमपेज पर हर 4.5 सेकंड में स्लाइड बदलेगी। नाम खाली छोड़ देने पर वह स्लाइड हट जाएगी। 3–6 स्लाइड रखें।</p>
+      <h2>${I.doc} Hero बैनर स्लाइड (योजनाएँ + फोटो)</h2>
+      <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">होमपेज पर हर 4.5 सेकंड में स्लाइड बदलेगी (अपने-आप घूमेगी, फोटो के साथ)। हर स्लाइड पर योजना की फोटो चुनें — टेक्स्ट फोटो के ऊपर दिखेगा। नाम खाली छोड़ देने पर वह स्लाइड हट जाएगी। 3–6 स्लाइड रखें। पहली बार में सरकारी योजनाओं की 6 तैयार फोटोस्लाइड पहले से चल रही हैं।</p>
       ${rows}
       <button type="button" class="btn sm out" onclick="(function(){var rs=document.querySelectorAll('.slide-row');for(var k=0;k<rs.length;k++){if(rs[k].style.display.indexOf('none')>-1){rs[k].style.display='';break;}}})();">+ नई स्लाइड जोड़ें</button>
     </div>
@@ -518,20 +539,24 @@ function settingsPage(settings) {
 // ---------- एजेंट प्रबंधन (admin se agents banana) ----------
 function agentsPage({ agents, counts, msg }) {
   const rows = (agents || []).map((a) => {
-    const cnt = (counts && counts[a.username]) || 0;
+    const c = (counts && counts[a.username]) || { count: 0, commission: 0 };
+    const cnt = c.count || 0;
+    const cm = c.commission || 0;
     return `
     <div class="ag-row">
       <form method="POST" action="/admin/agents/update">
         <input type="hidden" name="username" value="${esc(a.username)}">
-        <div class="ag-grid">
+        <div class="ag-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
           <div><label>एजेंट का नाम (दुकानदार / आदमी का नाम)</label><input name="name" value="${esc(a.name || '')}" maxlength="60"></div>
           <div><label>Agent ID (username)</label><input value="${esc(a.username)}" disabled style="background:#f1f5f9;color:#64748b;"></div>
+          <div><label>कमीशन रेट ₹ / फॉर्म</label><input name="rate" value="${esc(a.rate != null ? a.rate : (config.DEFAULT_COMMISSION || 20))}" inputmode="numeric" maxlength="6" style="max-width:120px;"></div>
           <div><label>नया Password (खाली छोड़ें = पुराना रहेगा)</label><input name="password" type="text" placeholder="••••••" maxlength="30"></div>
         </div>
         <div class="ag-foot">
           <span class="agent-tag">${a.active ? '🟢 चालू' : '🔴 ब्लॉक'}</span>
-          <span style="color:var(--muted); font-size:13px;">इस एजेंट के आवेदन: <b>${cnt}</b></span>
-          <button class="btn sm" type="submit">नाम/पासवर्ड सेव करें</button>
+          <span class="agent-tag" style="background:#f1f5f9; color:#475569;">${a.via === 'self' ? 'स्वयं जुड़ा (website से)' : 'एडमिन बनाया'}</span>
+          <span style="color:var(--muted); font-size:13px;">इस एजेंट के आवेदन: <b>${cnt}</b> · कमीशन कमाया: <b style="color:var(--green)">₹${cm}</b></span>
+          <button class="btn sm" type="submit">नाम/रेट/पासवर्ड सेव करें</button>
           <div class="ag-danger">
             <button class="btn sm ${a.active ? 'danger' : ''}" type="submit" formaction="/admin/agents/update" onclick="this.form.active.value='${a.active ? '0' : '1'}';">${a.active ? 'ब्लॉक करें' : 'फिर चालू करें'}</button>
             <button class="btn sm danger" type="submit" formaction="/admin/agents/delete" onclick="return confirm('एजेंट ${esc(a.username)} हटाएँ? उसके पुराने आवेदन सुरक्षित रहेंगे।');">हटाएँ</button>
@@ -559,15 +584,17 @@ function agentsPage({ agents, counts, msg }) {
 
   <div class="panel ag-add" style="margin-bottom:20px;">
     <h2>➕ नया एजेंट बनाएँ</h2>
-    <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">Username = एजेंट का 10 अंक का मोबाइल नंबर (यही उसकी Agent ID बनेगी)। Password कम से कम 4 अक्षर का। नाम optional है।</p>
+    <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">Username = एजेंट का 10 अंक का मोबाइल नंबर (यही उसकी Agent ID बनेगी)। Password कम से कम 4 अक्षर का। कमीशन रेट = हर फॉर्म पर एजेंट को मिलने वाले ₹ (default ₹${config.DEFAULT_COMMISSION || 20})। नाम optional है।</p>
     <form method="POST" action="/admin/agents/add">
-      <div class="ag-grid">
+      <div class="ag-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
         <div><label>एजेंट का नाम (optional)</label><input name="name" placeholder="जैसे: रामू जी" maxlength="60"></div>
         <div><label>Username (मोबाइल नंबर) <i style="color:#dc2626">*</i></label><input name="username" required pattern="\\d{10}" inputmode="numeric" placeholder="10 अंक का मोबाइल"></div>
         <div><label>Password <i style="color:#dc2626">*</i></label><input name="password" required minlength="4" maxlength="30" placeholder="कम से कम 4 अक्षर"></div>
+        <div><label>कमीशन ₹/फॉर्म</label><input name="rate" inputmode="numeric" maxlength="6" placeholder="${config.DEFAULT_COMMISSION || 20}" style="max-width:120px;"></div>
       </div>
       <button class="btn" type="submit" style="margin-top:14px;">एजेंट बनाएँ ✅</button>
     </form>
+    <p style="font-size:13px; color:var(--muted); margin-top:10px;">बाहर के लोग भी <a href="/agent-banein" target="_blank">website के "एजेंट बनें" page</a> (<b>/agent-banein</b>) से खुद जुड़ सकते हैं — वे यहाँ "स्वयं जुड़ा" दिखेंगे और उनका कमीशन भी यहीं ट्रैक होगा।</p>
   </div>
 
   <h2 style="font-size:18px; color:var(--blue); margin:6px 0 14px;">सभी एजेंट (${(agents || []).length})</h2>

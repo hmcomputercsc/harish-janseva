@@ -37,6 +37,12 @@ module.exports = {
   // Admin panel ke "सेटिंग्स" page se bhi badla ja sakta hai.
   DEFAULT_UPI: 'harishmugal@oksbi',
 
+  // ---------- Agent commission ----------
+  // Har agent ko har form (aavedan) par itne rupaye ka commission milega.
+  // Admin panel me har agent ka alag rate set kiya ja sakta hai.
+  // Ye hi rate website ke "एजेंट बनें" page par bhi dikhta hai.
+  DEFAULT_COMMISSION: 20,
+
   // ---------- Storage ----------
   DATA_DIR: path.join(__dirname, 'data'),
   UPLOAD_DIR: path.join(__dirname, 'data', 'uploads'),

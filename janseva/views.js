@@ -252,8 +252,20 @@ table.tbl tr:hover td{background:#f8fafc;}
 .hero .chips{margin-top:18px;}
 /* hero banner photo slide (admin-uploaded) */
 .hslide.imgslide{padding:0;}
-.hslide.imgslide .imgov{position:absolute; inset:0; background:linear-gradient(rgba(15,23,42,.45), rgba(15,23,42,.8)); z-index:1;}
+.hslide.imgslide .imgov{position:absolute; inset:0; background:linear-gradient(rgba(15,23,42,.5), rgba(15,23,42,.82)); z-index:1;}
 .hslide.imgslide .imgbody{position:relative; z-index:2; width:100%;}
+.harrow{position:absolute; top:50%; transform:translateY(-50%); z-index:4; background:rgba(15,23,42,.35); border:1px solid rgba(255,255,255,.4); color:#fff; width:40px; height:40px; border-radius:99px; font-size:22px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; transition:.2s; padding:0;}
+.harrow:hover{background:rgba(15,23,42,.7);}
+.harrow.prev{left:10px;}
+.harrow.next{right:10px;}
+@media(max-width:640px){ .harrow{display:none;} }
+.agent-sec{background:linear-gradient(135deg,#064e3b 0%,#059669 100%); color:#fff;}
+.agent-sec .sec-h h2{color:#fff;}
+.agent-sec .sec-h p{color:#d1fae5;}
+.perk{background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.22); border-radius:16px; padding:16px 18px;}
+.perk h3{font-size:16px; margin-bottom:6px; display:flex; align-items:center; gap:8px;}
+.perk p{font-size:13.5px; color:#d1fae5; line-height:1.55;}
+.perk svg{width:18px; height:18px;}
 
 /* pay badge (public + admin dono me) */
 .pay-badge{display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap;}
@@ -321,6 +333,7 @@ function layout(title, bodyHtml, active = '') {
     ['/', 'होम', 'home'],
     ['/sevayen', 'सेवाएँ', 'services'],
     ['/status', 'स्टेटस चेक', 'status'],
+    ['/agent-banein', 'एजेंट बनें', 'agentjoin'],
     ['/#contact', 'संपर्क', 'contact'],
   ].map(([href, label, key]) => `<a href="${href}" class="${active === key ? 'on' : ''}">${label}</a>`).join('');
 
@@ -373,6 +386,7 @@ ${bodyHtml}
       <div>
         <h4>जरूरी लिंक</h4>
         <a href="/app">मोबाइल ऐप डाउनलोड करें</a>
+        <a href="/agent-banein">एजेंट बनें (कमीशन कमाएँ)</a>
         <a href="/sevayen">सभी सेवाएँ</a>
         <a href="/status">फॉर्म स्टेटस चेक करें</a>
         <a href="/#contact">संपर्क करें</a>
@@ -433,7 +447,16 @@ ${bodyHtml}
 }
 
 // ---------- home ----------
+// slide photo URL: 'uploads/x.jpg' (blob/disk) -> public /slide-img/x.jpg
+function slideImgUrl(img) {
+  const s = String(img || '').trim();
+  if (!s) return '';
+  if (s.startsWith('uploads/')) return '/slide-img/' + encodeURIComponent(s.slice('uploads/'.length));
+  return s;
+}
+
 function homePage(services, settings) {
+  const rate = config.DEFAULT_COMMISSION || 20;
   const slides = (settings && Array.isArray(settings.heroSlides) && settings.heroSlides.length)
     ? settings.heroSlides
     : require('./db').DEFAULT_SLIDES;
@@ -455,21 +478,28 @@ function homePage(services, settings) {
     </div>`);
   }
   slides.forEach((sl) => {
+    const bg = slideImgUrl(sl.img);
     slideList.push(`
-    <div class="hslide${slideList.length === 0 ? ' on' : ''}">
-      <span class="kicker">${esc(sl.badge || 'सरकारी योजना')}</span>
-      <h1>${esc(sl.title)}</h1>
-      ${sl.sub ? `<p>${esc(sl.sub)}</p>` : ''}
-      <div class="acts">
-        <a class="btn orange" href="${esc(sl.cta || '/sevayen')}">${esc(sl.ctaLabel || 'अभी आवेदन करें')}</a>
-        <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+    <div class="hslide${bg ? ' imgslide' : ''}${slideList.length === 0 ? ' on' : ''}"${bg ? ` style="background-image:url('${bg}'); background-size:cover; background-position:center;"` : ''}>
+      ${bg ? '<div class="imgov"></div>' : ''}
+      <div class="${bg ? 'imgbody' : ''}">
+        <span class="kicker">${esc(sl.badge || 'सरकारी योजना')}</span>
+        <h1>${esc(sl.title)}</h1>
+        ${sl.sub ? `<p>${esc(sl.sub)}</p>` : ''}
+        <div class="acts">
+          <a class="btn orange" href="${esc(sl.cta || '/sevayen')}">${esc(sl.ctaLabel || 'अभी आवेदन करें')}</a>
+          <a class="btn wa" href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp करें</a>
+        </div>
       </div>
     </div>`);
   });
   const slideHtml = slideList.join('');
   const dots = slideList.map((_, i) => `<button type="button" class="${i === 0 ? 'on' : ''}" onclick="hgo(${i})" aria-label="स्लाइड ${i + 1}"></button>`).join('');
   const slider = slideList.length ? `
-    <div class="hslider" id="hslider">${slideHtml}</div>
+    <div class="hslider" id="hslider">${slideHtml}
+      <button type="button" class="harrow prev" id="hprev" aria-label="पिछली स्लाइड">‹</button>
+      <button type="button" class="harrow next" id="hnext" aria-label="अगली स्लाइड">›</button>
+    </div>
     ${slideList.length > 1 ? `<div class="hdots" id="hdots">${dots}</div>` : ''}
   ` : '';
   const cards = services.map((s) => `
@@ -494,6 +524,7 @@ function homePage(services, settings) {
       <span class="chip">दस्तावेज़ की पूरी सूची</span>
       <span class="chip">स्टेटस चेक सुविधा</span>
       <span class="chip">UPI भुगतान</span>
+      <a class="chip chip-app" href="/agent-banein" style="color:#fff; font-weight:700;">${I.rupee} एजेंट बनें — हर फॉर्म पर ₹${rate} कमीशन</a>
       <a class="chip chip-app" href="/app" style="color:#fff; font-weight:700;">${I.phone} ऐप डाउनलोड करें — Mobile App</a>
     </div>
   </div>
@@ -511,12 +542,25 @@ function homePage(services, settings) {
     sl[i].classList.add('on');
     if (dots[i]) dots[i].classList.add('on');
   }
-  window.hgo = function(n){
-    go(n);
-    if (timer) clearInterval(timer);
-    timer = setInterval(function(){ go(i + 1); }, 4500);
-  };
-  timer = setInterval(function(){ go(i + 1); }, 4500);
+  function play(){ if (timer) clearInterval(timer); timer = setInterval(function(){ go(i + 1); }, 4500); }
+  window.hgo = function(n){ go(n); play(); };
+  play();
+  var prev = document.getElementById('hprev'), next = document.getElementById('hnext');
+  if (prev) prev.addEventListener('click', function(){ window.hgo(i - 1); });
+  if (next) next.addEventListener('click', function(){ window.hgo(i + 1); });
+  var box = document.getElementById('hslider');
+  if (box) {
+    var x0 = null;
+    box.addEventListener('touchstart', function(e){ x0 = e.touches[0].clientX; }, {passive:true});
+    box.addEventListener('touchend', function(e){
+      if (x0 === null) return;
+      var dx = e.changedTouches[0].clientX - x0;
+      if (Math.abs(dx) > 40) window.hgo(i + (dx < 0 ? 1 : -1));
+      x0 = null;
+    }, {passive:true});
+    box.addEventListener('mouseenter', function(){ if (timer) clearInterval(timer); });
+    box.addEventListener('mouseleave', play);
+  }
 })();
 </script>
 
@@ -546,6 +590,22 @@ function homePage(services, settings) {
       <div class="feat"><div class="fi">${I.doc}</div><h3>सही दस्तावेज़ सूची</h3><p>हर सेवा के लिए ज़रूरी दस्तावेज़ पहले ही साफ-साफ दिख जाते हैं।</p></div>
       <div class="feat"><div class="fi">${I.receipt}</div><h3>रसीद + स्टेटस चेक</h3><p>हर आवेदन की रसीद मिलेगी, स्टेटस ऑनलाइन चेक किया जा सकता है।</p></div>
       <div class="feat"><div class="fi">${I.shield}</div><h3>भरोसेमंद सेवा</h3><p>आपकी जानकारी सिर्फ फॉर्म भरने के काम में इस्तेमाल होती है।</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="agent-sec" id="agent-join">
+  <div class="wrap">
+    <div class="sec-h"><h2>एजेंट बनें और कमाई करें — Become an Agent</h2><p>बाहर से भी कोई भी जुड़ सकता है — फ्री रजिस्ट्रेशन, हर फॉर्म पर कमीशन।</p></div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:14px;">
+      <div class="perk"><h3>${I.rupee} हर फॉर्म पर ₹${rate}</h3><p>आपने जितने आवेदन भरे — उतना कमीशन। 10 फॉर्म = ₹${rate * 10}, 50 फॉर्म = ₹${rate * 50}।</p></div>
+      <div class="perk"><h3>${I.check} फ्री रजिस्ट्रेशन — ₹0</h3><p>कोई चार्ज नहीं। सिर्फ नाम + मोबाइल + password डालें और सीधा एजेंट पैनल पाएँ।</p></div>
+      <div class="perk"><h3>${I.receipt} अपना पूरा रिकॉर्ड</h3><p>आपने कौन-कौन से फॉर्म भरे, कितना कमीशन कमाया — सब आपके पैनल में दिखेगा।</p></div>
+      <div class="perk"><h3>${I.clock} घर से काम</h3><p>गाँव-मोहल्ले में लोगों का फॉर्म भरकर दुकान को भेज दें — बाकी काम हम करेंगे।</p></div>
+    </div>
+    <div style="text-align:center; margin-top:22px;">
+      <a class="btn orange" href="/agent-banein" style="font-size:17px; padding:14px 34px;">फ्री में एजेंट बनें — ₹0</a>
+      <a class="btn" href="/login" style="background:rgba(255,255,255,.15); border-color:rgba(255,255,255,.35); color:#fff;">पहले से एजेंट हैं? लॉगिन करें</a>
     </div>
   </div>
 </section>
@@ -1101,7 +1161,54 @@ function errorPage(msg, backHref) {
   return layout('समस्या', body);
 }
 
+// ---------- एजेंट बनें (public signup — बाहर से कोई भी जुड़ सकता है) ----------
+function agentSignupPage({ msg, err, rate }) {
+  const r = Number(rate) || config.DEFAULT_COMMISSION || 20;
+  const body = `
+<section style="padding-top:34px;">
+  <div class="wrap" style="max-width:960px;">
+    <div class="sec-h">
+      <h2>एजेंट बनें — Become an Agent</h2>
+      <p>फ्री रजिस्ट्रेशन (₹0) — नीचे फॉर्म भरें, सीधे अपना एजेंट पैनल पाएँ और हर फॉर्म पर <b style="color:var(--green)">₹${r} कमीशन</b> कमाएँ।</p>
+    </div>
+    <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:18px; align-items:start;">
+      <div class="status-card" style="margin:0; max-width:100%;">
+        ${err ? `<div class="err">${esc(err)}</div>` : ''}
+        <h3 style="font-size:18px; margin-bottom:14px;">जुड़ने के लिए फॉर्म भरें</h3>
+        <form method="POST" action="/agent-banein">
+          <div class="fg"><label>आपका नाम <i>*</i></label><input name="name" required maxlength="60" placeholder="जैसे: राम कुमार यादव"></div>
+          <div class="fg"><label>मोबाइल नंबर <i>*</i> <small style="color:var(--muted); font-weight:500">(यही आपकी Agent ID बनेगी)</small></label>
+            <input name="username" required pattern="\\d{10}" inputmode="numeric" maxlength="10" placeholder="10 अंक का मोबाइल नंबर">
+            <small>10 अंक</small></div>
+          <div class="fg"><label>Password <i>*</i></label><input name="password" type="password" required minlength="4" maxlength="30" placeholder="कम से कम 4 अक्षर"></div>
+          <button class="btn" type="submit" style="width:100%; margin-top:8px; font-size:16px;">फ्री में एजेंट बनें — ₹0</button>
+        </form>
+        <p style="margin-top:14px; font-size:13.5px; color:var(--muted); text-align:center;">पहले से एजेंट हैं? <a href="/login">यहाँ लॉगिन करें</a></p>
+      </div>
+      <div>
+        <div style="background:linear-gradient(135deg,#064e3b,#059669); color:#fff; border-radius:18px; padding:20px 22px; margin-bottom:14px;">
+          <h3 style="font-size:18px; display:flex; align-items:center; gap:8px; margin-bottom:8px;">${I.rupee} कमीशन — ₹${r} प्रति फॉर्म</h3>
+          <p style="font-size:14px; color:#d1fae5; line-height:1.6;">आपने जितने फॉर्म भरे उतना कमीशन:
+          10 फॉर्म = ₹${r * 10} · 50 फॉर्म = ₹${r * 50} · 100 फॉर्म = ₹${r * 100}।
+          हिसाब सीधे दुकान से — आपके पैनल में लाइव दिखता है।</p>
+        </div>
+        <div class="status-card" style="max-width:100%; margin:0;">
+          <h3 style="font-size:16px; margin-bottom:10px;">कैसे कमाएँ? — 3 आसान स्टेप</h3>
+          <div class="steps" style="gap:12px; display:flex; flex-direction:column;">
+            <div class="step" style="text-align:left;"><div class="no">1</div><div><h3 style="font-size:14.5px;">फॉर्म भरें</h3><p style="font-size:13px;">ग्राहक की जानकारी से website पर कोई भी सेवा का फॉर्म भरें (लॉगिन करके)।</p></div></div>
+            <div class="step" style="text-align:left;"><div class="no">2</div><div><h3 style="font-size:14.5px;">आपकी Agent ID से रिकॉर्ड</h3><p style="font-size:13px;">हर आवेदन आपकी Agent ID पर रिकॉर्ड होगा — कमीशन अपने-आप जुड़ेगा।</p></div></div>
+            <div class="step" style="text-align:left;"><div class="no">3</div><div><h3 style="font-size:14.5px;">कमीशन लें</h3><p style="font-size:13px;">दुकान से तय दिन पर पूरा कमीशन ले जाएँ — पैनल में कुल कमाई दिखती है।</p></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>`;
+  return layout('एजेंट बनें', body, 'agentjoin');
+}
+
 module.exports = {
-  esc, I, badge, STATUS, css,
+  esc, I, badge, STATUS, css, slideImgUrl,
   homePage, servicesPage, serviceDetailPage, appInstallPage, statusPage, receiptPage, errorPage,
+  agentSignupPage,
 };
