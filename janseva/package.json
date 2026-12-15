@@ -2,9 +2,9 @@
   "name": "harshish-jan-seva",
   "version": "1.0.0",
   "description": "हर्षिश जन सेवा — UP govt services agent website (Hindi)",
-  "main": "server.js",
+  "main": "api/index.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node src/app-server.js"
   },
   "engines": {
     "node": ">=18"

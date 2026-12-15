@@ -28,9 +28,9 @@ app.use(express.json());
 app.get('/sw.js', (req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+  res.sendFile(path.join(__dirname, '..', 'public', 'sw.js'));
 });
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '1h' }));
 
 // async route handler wrapper
 const wrap = (fn) => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
@@ -245,19 +245,12 @@ app.get('/receipt/:receipt', wrap(async (req, res) => {
 }));
 
 // downloadable govt forms (public)
-// GitHub par binary PDF na ho isliye .b64 copy bhi support (ek se doosra chalega)
+// PDF bundle me embed hai (src/pdf-b64.js) — Vercel par bhi bina file system ke chalega
+const SELF_DECL_PDF = Buffer.from(require('./pdf-b64'), 'base64');
 app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
-  const f = path.join(__dirname, 'forms', 'selfdeclaration-hindi.pdf');
-  const b = path.join(__dirname, 'forms', 'selfdeclaration-hindi.pdf.b64');
-  let buf = null;
-  try {
-    if (fs.existsSync(f)) buf = fs.readFileSync(f);
-    else if (fs.existsSync(b)) buf = Buffer.from(fs.readFileSync(b, 'utf8'), 'base64');
-  } catch (e) { buf = null; }
-  if (!buf) return res.status(404).send(views.errorPage('फॉर्म अभी उपलब्ध नहीं है — WhatsApp करें, हम भेज देंगे।', '/sevayen'));
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', 'attachment; filename="swayam-ghoshna-patra.pdf"');
-  res.send(buf);
+  res.send(SELF_DECL_PDF);
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, storage: storage.isBlob() ? 'blob' : 'fs' }));
@@ -657,7 +650,7 @@ app.use((err, req, res, next) => {
 });
 
 // ---------- boot ----------
-if (!IS_VERCEL) {
+if (!IS_VERCEL && require.main === module) {
   fs.mkdirSync(config.DATA_DIR, { recursive: true });
   fs.mkdirSync(config.UPLOAD_DIR, { recursive: true });
   app.listen(config.PORT, '0.0.0.0', () => {

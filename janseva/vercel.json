@@ -1,7 +1,18 @@
 {
-  "version": 2,
-  "builds": [
-    { "src": "server.js", "use": "@vercel/node", "config": { "includeFiles": ["forms/**", "public/**"] } }
+  "redirects": [
+    { "source": "/src/:path*", "destination": "/", "permanent": false },
+    { "source": "/package.json", "destination": "/", "permanent": false },
+    { "source": "/package-lock.json", "destination": "/", "permanent": false },
+    { "source": "/README.md", "destination": "/", "permanent": false },
+    { "source": "/vercel.json", "destination": "/", "permanent": false }
   ],
-  "routes": [{ "src": "/(.*)", "dest": "/server.js" }]
+  "rewrites": [
+    { "source": "/icons/:path*", "destination": "/public/icons/:path*" },
+    { "source": "/banner-assets/:path*", "destination": "/public/banner-assets/:path*" },
+    { "source": "/manifest.webmanifest", "destination": "/public/manifest.webmanifest" },
+    { "source": "/offline.html", "destination": "/public/offline.html" },
+    { "source": "/sw.js", "destination": "/public/sw.js" },
+    { "source": "/harshish-jan-seva.apk", "destination": "/public/harshish-jan-seva.apk" },
+    { "source": "/(.*)", "destination": "/api/index.js" }
+  ]
 }

@@ -917,19 +917,19 @@ ${loginBar}
   return layout(svc.name + ' — फॉर्म भरें', body);
 }
 
-// ---------- app install page ----------
+// ---------- app install page (APK download — user ki banayi app) ----------
 function appInstallPage() {
-  const isIOS = false; // client JS se bhi button chalega; yahan default
-  void isIOS;
+  const apkSizeMb = 11;
   const body = `
 <section class="app-hero">
   <div class="wrap">
     <img class="appic" src="/icons/icon-192.png" alt="जन सेवा ऐप आइकन">
-    <h1>मोबाइल ऐप डाउनलोड करें 📱</h1>
-    <p>${esc(config.BRAND.hi)} का ऐप अपने फोन की होम स्क्रीन पर लगाएँ — फिर <b>Play Store की तरह आइकन से सीधे खुलेगा</b>, पूरा ऐप जैसा। कोई बड़ा डाउनलोड नहीं, सिर्फ 2 मिनट का काम।</p>
+    <h1>मोबाइल APP डाउनलोड करें 📱</h1>
+    <p>${esc(config.BRAND.hi)} का <b>Android APP (APK)</b> डाउनलोड करके फोन में इंस्टॉल कर लें — फिर होम स्क्रीन के आइकन से <b>Play Store के ऐप जैसा</b> सीधा खुलेगा। सभी सेवाएँ, फॉर्म, UPI भुगतान और स्टेटस चेक — सब ऐप में ही।</p>
     <div class="app-cta">
-      <button type="button" class="btn orange js-install" style="display:none;">📲 अभी ऐप इंस्टॉल करें — 1 क्लिक</button>
-      <span class="app-note">बटन न दिखे तो नीचे अपने फोन के हिसाब से आसान स्टेप अपनाएँ</span>
+      <a class="btn orange" href="/harshish-jan-seva.apk" download>⬇️ APP डाउनलोड करें (APK — ${apkSizeMb} MB)</a>
+      <span class="app-note">Android फोन के लिए · डाउनलोड के बाद नीचे दिए स्टेप से इंस्टॉल करें</span>
+      <button type="button" class="btn out js-install" style="display:none;">📲 वैकल्पिक: बिना डाउनलोड वेब-ऐप इंस्टॉल करें</button>
       <a class="btn out" href="/sevayen">पहले सेवाएँ देखें</a>
     </div>
   </div>
@@ -939,21 +939,21 @@ function appInstallPage() {
   <div class="wrap">
     <div class="app-cols">
       <div class="app-card">
-        <h3>🤖 Android फोन (Chrome / ब्राउज़र)</h3>
+        <h3>🤖 Android — APK इंस्टॉल करने के आसान स्टेप</h3>
         <ol>
-          <li>इस वेबसाइट को <b>Chrome</b> में खोलें: <b>${esc(config.BRAND.en)}</b> — पता चले तो ऊपर एड्रेस बार में लिखें</li>
-          <li>ऊपर <b>⋮ (तीन बिंदु)</b> पर टैप करें</li>
-          <li><b>“Add to Home screen” / “Install app”</b> चुनें</li>
-          <li><b>Install</b> दबाएँ — होम स्क्रीन पर <b>“जन सेवा”</b> आइकन आ जाएगा ✅</li>
+          <li>ऊपर दिए <b>“APP डाउनलोड करें”</b> बटन पर टैप करें — APK फाइल डाउनलोड होने लगेगी</li>
+          <li>अगर Chrome पूछे <b>“यह फाइल हानिकारक हो सकती है”</b> — घबराएँ नहीं, <b>“डाउनलोड करें / Keep”</b> दबाएँ (यह हमारी ऑफिशियल ऐप है)</li>
+          <li>डाउनलोड पूरा होने पर <b>“Open / खोलें”</b> दबाएँ (या Notification या Downloads से फाइल खोलें)</li>
+          <li>फोन पूछे <b>“अज्ञात स्रोत / Install unknown apps”</b> तो <b>Allow करें</b> → वापस आकर <b>Install</b> दबाएँ</li>
+          <li>होम स्क्रीन पर <b>“जन सेवा”</b> आइकन आ जाएगा ✅ — अब सीधे ऐप से सारा काम करें</li>
         </ol>
       </div>
       <div class="app-card">
-        <h3>🍎 iPhone / iPad (Safari)</h3>
+        <h3>🍎 वैकल्पिक तरीका — बिना APK डाउनलोड</h3>
         <ol>
-          <li>यह वेबसाइट <b>Safari</b> में खोलें (Chrome में नहीं — Safari ही चलेगा)</li>
-          <li>नीचे बीच में <b>Share (⬆️)</b> बटन दबाएँ</li>
-          <li>सूची में नीचे जाकर <b>“Add to Home Screen”</b> चुनें</li>
-          <li><b>Add</b> दबाएँ — होम स्क्रीन पर ऐप आइकन आ जाएगा ✅</li>
+          <li><b>iPhone (Safari):</b> नीचे बीच में Share (⬆️) दबाएँ → <b>“Add to Home Screen”</b> → <b>Add</b></li>
+          <li><b>Android (Chrome):</b> ऊपर <b>⋮ (तीन बिंदु)</b> → <b>“Add to Home screen / Install app”</b> → <b>Install</b></li>
+          <li>होम स्क्रीन के आइकन से वेबसाइट ऐप की तरह खुलेगी ✅</li>
         </ol>
       </div>
     </div>
@@ -973,33 +973,31 @@ function appInstallPage() {
 </section>
 
 <script>
-// Chrome: beforeinstallprompt event aya to 1-click button dikhao
+// Chrome me web-app install possible ho to wala button bhi dikha do (APK ke saath extra option)
 (function(){
   var btn = document.querySelector('.js-install');
   if (!btn) return;
   var deferred = null;
+  function show(){ btn.style.display = 'inline-flex'; }
   window.addEventListener('beforeinstallprompt', function(e){
-    e.preventDefault();
-    deferred = e;
-    btn.style.display = 'inline-flex';
+    e.preventDefault(); deferred = e; show();
   });
-  // agar event pehle aa chuka hai to thodi der baad try karo
+  // agar event pehle aa chuka hai to thodi der baad bhi try karo
   setTimeout(function(){
     window.addEventListener('beforeinstallprompt', function(e){
-      e.preventDefault(); deferred = e; btn.style.display = 'inline-flex';
+      e.preventDefault(); deferred = e; show();
     });
   }, 300);
-  // agar installable nahi hai (iOS / installed) — button ko instructions ke upper rakhne ki zaroorat nahi
   btn.addEventListener('click', function(){
     if (deferred) {
       deferred.prompt();
       deferred.userChoice.then(function(){ deferred = null; btn.style.display = 'none'; });
     }
   });
-  // installed hone ke baad Standalone me khulega
+  // app pehle se installed hai (standalone mode) — download buttons hata do
   if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
-    var cta = document.querySelector('.app-cta .btn.orange');
-    if (cta) { cta.style.display = 'none'; }
+    var apk = document.querySelector('.app-cta .btn.orange');
+    if (apk) apk.style.display = 'none';
     var note = document.querySelector('.app-note');
     if (note) note.innerHTML = '<b style="color:var(--green)">✅ ऐप पहले से लगा है — आप होम स्क्रीन से खोल रहे हैं।</b>';
   }
