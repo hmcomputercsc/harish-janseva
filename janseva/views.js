@@ -89,7 +89,8 @@ nav.main a:hover, nav.main a.on{background:#eff6ff; color:var(--blue);}
 .hero p{font-size:17px; color:#dbeafe; max-width:560px; margin-bottom:24px;}
 .hero .acts{display:flex; gap:12px; flex-wrap:wrap;}
 .hero .chips{display:flex; gap:10px; margin-top:28px; flex-wrap:wrap;}
-.chip{background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); padding:8px 16px; border-radius:12px; font-size:14px; font-weight:600;}
+.chip{background:rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.25); padding:8px 16px; border-radius:12px; font-size:14px; font-weight:600; display:inline-flex; align-items:center; gap:8px; white-space:nowrap;}
+.chip svg{width:16px; height:16px; flex-shrink:0;}
 
 /* sections */
 section{padding:48px 0;}
