@@ -140,7 +140,18 @@ async function readDoc(key) {
     if (isBlob()) {
       const imp = await readLatestDocBlob(key);
       if (imp) {
-        await gitPut(key, imp.text, null);
+        // do instances ek sath import kar sakte hain -> conflict par doosre ka
+        // likha hua data wapas padh lo (500 mat do)
+        try {
+          await gitPut(key, imp.text, null);
+        } catch (e) {
+          if (e && e.code === 'GIT_CONFLICT') {
+            const again = await gitGet(key);
+            if (again) return again;
+            return { text: imp.text, sha: null };
+          }
+          throw e;
+        }
         return { text: imp.text, sha: null };
       }
     }
@@ -168,7 +179,7 @@ async function readLatestDocBlob(key) {
     .slice()
     .sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt));
   if (!blobs.length) return null;
-  const res2 = await fetch(blobs[0].url);
+  const res2 = await fetch(blobs[0].url, { signal: AbortSignal.timeout(15000) });
   if (!res2.ok) throw new Error('blob download failed: ' + res2.status);
   return { text: decrypt(Buffer.from(await res2.arrayBuffer())).toString('utf8'), key: blobs[0].pathname };
 }
@@ -204,15 +215,36 @@ async function writeNewDoc(key, text) {
 }
 
 // ---------- uploads (binary) ----------
+// HARDCORE GUARANTEE: koi bhi blob operation 30+ second hang nahi kar sakta —
+// deadline lagta hai (kal ke 'Task timed out after 300 seconds' wali problem).
+function withDeadline(promise, ms, label) {
+  let t;
+  const timer = new Promise((_, rej) => {
+    t = setTimeout(() => {
+      const e = new Error(label + ' (timeout ' + ms + 'ms)');
+      e.code = 'STORAGE_TIMEOUT';
+      rej(e);
+    }, ms);
+  });
+  return Promise.race([promise, timer]).finally(() => clearTimeout(t));
+}
+
+const PUT_DEADLINE = 15000;   // ek file ka upload: max 15s
+const GET_DEADLINE = 15000;   // file download/head: max 15s
+
 async function putFile(baseName, buffer, contentType) {
   const safe = path.basename(String(baseName));
   if (isBlob()) {
     const { put } = blob();
-    await put('uploads/' + safe, encrypt(buffer), {
-      access: 'public',
-      addRandomSuffix: false,
-      contentType: contentType || 'application/octet-stream',
-    });
+    await withDeadline(
+      put('uploads/' + safe, encrypt(buffer), {
+        access: 'public',
+        addRandomSuffix: false,
+        contentType: contentType || 'application/octet-stream',
+      }),
+      PUT_DEADLINE,
+      'blob put failed'
+    );
   } else {
     fs.mkdirSync(config.UPLOAD_DIR, { recursive: true });
     fs.writeFileSync(path.join(config.UPLOAD_DIR, safe), buffer);
@@ -226,12 +258,12 @@ async function getFile(baseName) {
     const { head } = blob();
     let h;
     try {
-      h = await head('uploads/' + safe);
+      h = await withDeadline(head('uploads/' + safe), GET_DEADLINE, 'blob head failed');
     } catch (e) {
       if (isNotFoundErr(e)) return null;
       throw e;
     }
-    const res = await fetch(h.url);
+    const res = await fetch(h.url, { signal: AbortSignal.timeout(GET_DEADLINE) });
     if (!res.ok) throw new Error('blob download failed: ' + res.status);
     return decrypt(Buffer.from(await res.arrayBuffer()));
   }

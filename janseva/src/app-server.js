@@ -72,25 +72,24 @@ async function collectDocs(req) {
   push('docExtra', 'अन्य दस्तावेज़');
   push('docPay', 'पेमेंट स्क्रीनशॉट (UPI)', true);
 
-  const out = [];
-  for (const { label, file: f } of picked) {
+  const out = await Promise.all(picked.map(async ({ label, file: f }) => {
     let filename;
     if (IS_VERCEL) {
       const ext = (path.extname(f.originalname).toLowerCase().match(FILE_RE) || ['.jpg'])[0];
       filename = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext;
-      await storage.putFile(filename, f.buffer, f.mimetype);
+      await storage.putFile(filename, f.buffer, f.mimetype); // deadline-bounded (storage.js)
     } else {
       filename = f.filename; // disk storage khud save kar chuka
     }
-    out.push({ label, filename, original: String(f.originalname || '').slice(0, 80), size: f.size });
-  }
+    return { label, filename, original: String(f.originalname || '').slice(0, 80), size: f.size };
+  }));
   return out;
 }
 
 function handleMulterErr(err, res, backHref) {
   const msg = err && err.code === 'LIMIT_FILE_SIZE'
-    ? 'कोई फाइल 3 MB से बड़ी है। फोटो छोटी करके भेजें या सभी फाइलों का कुल 4 MB से कम रखें (बाकी WhatsApp पर भेज सकते हैं)।'
-    : (err && err.message) || 'फाइल अपलोड में समस्या आई।';
+    ? 'कोई फाइल 3 MB से बड़ी है। फोटो छोटी करके भेजें या कागज़ की साफ फोटो (JPG) लेकर भेजें — अब भी दिक्कत हो तो WhatsApp (7835908508) पर दस्तावेज़ भेज दें, हम फॉर्म भर देंगे।'
+    : (err && err.message) || 'फाइल अपलोड में समस्या आई — दोबारा कोशिश करें या WhatsApp (7835908508) पर दस्तावेज़ भेजें।';
   return res.status(400).send(views.errorPage(msg, backHref || '/'));
 }
 
@@ -316,6 +315,14 @@ async function applyHandler(req, res, svc) {
   if (!isAgent && payFiles.length === 0) {
     problems.push('पेमेंट का स्क्रीनशॉट ज़रूरी है — पहले UPI से भुगतान करें (स्क्रीनशॉट अपलोड किए बिना आवेदन जमा नहीं होगा)।');
   }
+  // सर्वर-side कुल आकार guard (browser compression na chale to bhi saaf error mile)
+  const totalBytes = Object.values(req.files || {}).reduce((n, arr) => n + arr.reduce((m, f) => m + f.size, 0), 0);
+  if (totalBytes > 4.3 * 1024 * 1024) {
+    return res.status(400).send(views.errorPage(
+      'सभी फाइलों का कुल आकार ' + Math.round(totalBytes / 1048576) + ' MB — 4 MB से ज़्यादा है। फोटो छोटी करके भेजें, या बाकी दस्तावेज़ WhatsApp (7835908508) पर भेज दें — हम फॉर्म भर देंगे।',
+      '/seva/' + svc.slug
+    ));
+  }
   if (problems.length) {
     return res.status(400).send(views.errorPage('कृपया ये सुधार करें: ' + problems.join('; '), '/seva/' + svc.slug));
   }
@@ -343,6 +350,7 @@ app.get('/uploads/:name', requireLogin, wrap(async (req, res) => {
   const name = path.basename(req.params.name);
   const ext = name.toLowerCase().split('.').pop();
   const type = ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+  res.setHeader('Content-Disposition', 'inline; filename="' + name.replace(/["\\]/g, '') + '"');
   try {
     const buf = await storage.getFile(name);
     if (!buf) return res.status(404).send('File not found');
