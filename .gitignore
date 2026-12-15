@@ -1,2 +1,7 @@
-skills/
+scripts/.deploy_env.sh
 node_modules/
+*.log
+data/
+.vercel/
+.env*
+skills/

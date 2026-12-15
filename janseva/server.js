@@ -23,6 +23,15 @@ const app = express();
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
+// ---------- PWA static (manifest, service worker, icons) ----------
+// sw.js ko no-cache chahiye (updates turant lagu ho)
+app.get('/sw.js', (req, res) => {
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+
 // async route handler wrapper
 const wrap = (fn) => (req, res, next) => { Promise.resolve(fn(req, res, next)).catch(next); };
 
@@ -168,6 +177,9 @@ app.get('/seva/:slug', wrap(async (req, res) => {
   if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
   res.send(views.serviceDetailPage(svc, getSession(req), await db.getSettings()));
 }));
+
+// app install page (PWA)
+app.get('/app', (req, res) => res.send(views.appInstallPage()));
 
 // status: रसीद नंबर YA मोबाइल नंबर se
 app.get('/status', wrap(async (req, res) => {

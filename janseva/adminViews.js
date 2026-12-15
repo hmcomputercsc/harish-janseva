@@ -224,17 +224,30 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
     ['nakad', 'नकद — जमा'],
   ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
 
+  // agent apni ID se koi bhi form bhar sake — sab services ka grid
+  const svcGrid = services.map((s) => `
+    <a class="svc-mini" href="/seva/${s.slug}" target="_blank" rel="noopener">
+      <span class="mini-ic" style="background:${s.color}">${I[s.icon] || I.doc}</span>
+      <span class="mini-body"><b>${esc(s.name)}</b><small>${esc(s.fee)}</small></span>
+      <span class="mini-go">फॉर्म भरें →</span>
+    </a>`).join('');
+
   const body = `
 <div class="adm-wrap">
   <div class="admin-head">
     <div>
       <h1>एजेंट पैनल — ${esc(agentName)}</h1>
-      <small style="color:var(--muted)">आपके द्वारा जमा किए गए आवेदन। Submit के बाद हर आवेदन <b>स्वीकृति हेतु</b> एडमिन (${esc(config.PHONE_DISPLAY)}) के पास जाता है — Approve होने पर प्रक्रिया शुरू होगी।</small>
+      <small style="color:var(--muted)">Agent ID: <b>${esc(agentPhone)}</b> — आपके द्वारा जमा किए गए आवेदन। Submit के बाद हर आवेदन <b>स्वीकृति हेतु</b> एडमिन (${esc(config.PHONE_DISPLAY)}) के पास जाता है — Approve होने पर प्रक्रिया शुरू होगी।</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/" target="_blank">नया फॉर्म भरें (Website)</a>
       <a class="btn sm danger" href="/logout">Logout</a>
     </div>
+  </div>
+
+  <div class="svc-box">
+    <div class="svc-box-h">📝 कोई भी फॉर्म भरें — आपकी Agent ID (${esc(agentPhone)}) से जुड़ेगा</div>
+    <div class="svc-mini-grid">${svcGrid}</div>
   </div>
 
   <div class="stat-grid">
@@ -493,7 +506,20 @@ function settingsPage(settings) {
 }
 
 function baseCss() {
-  return require('./views').css;
+  return require('./views').css + `
+/* agent panel: form grid */
+.svc-box{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; margin-bottom:18px;}
+.svc-box-h{font-size:15px; font-weight:800; color:var(--blue); margin-bottom:12px;}
+.svc-mini-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px;}
+.svc-mini{display:flex; align-items:center; gap:10px; background:#f8fafc; border:1px solid var(--line); border-radius:12px; padding:10px 12px; transition:.15s;}
+.svc-mini:hover{border-color:#93c5fd; background:#eff6ff; transform:translateY(-2px);}
+.mini-ic{width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0;}
+.mini-ic svg{width:17px; height:17px;}
+.mini-body{flex:1; min-width:0;}
+.mini-body b{display:block; font-size:13.5px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.mini-body small{color:var(--green); font-weight:600; font-size:11.5px;}
+.mini-go{font-size:11.5px; font-weight:700; color:var(--blue2); white-space:nowrap;}
+`;
 }
 
 module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage };

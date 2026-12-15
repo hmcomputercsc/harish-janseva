@@ -16,6 +16,10 @@ const TEXT_FILES = [
   'server.js', 'config.js', 'services.js', 'db.js', 'storage.js',
   'views.js', 'adminViews.js',
   'forms/selfdeclaration-hindi.pdf.b64',
+  // PWA (app install) files
+  'public/manifest.webmanifest', 'public/sw.js', 'public/offline.html',
+  'public/icons/icon-96.png', 'public/icons/icon-192.png', 'public/icons/icon-512.png',
+  'public/icons/icon-maskable-512.png', 'public/icons/apple-touch-icon.png', 'public/icons/favicon-32.png',
 ];
 
 const files = TEXT_FILES.map((f) => ({

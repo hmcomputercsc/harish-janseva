@@ -2,7 +2,7 @@
 //  Customer-facing pages (Hindi + English mix)
 // ============================================================
 const config = require('./config');
-const { commonFields, addressFields } = require('./services');
+const { services, commonFields, addressFields } = require('./services');
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -275,6 +275,28 @@ table.tbl tr:hover td{background:#f8fafc;}
 .mres b{color:var(--blue);}
 .mres small{color:var(--muted);}
 
+/* agent login bar on form pages */
+.agent-bar{background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:14px; padding:12px 16px; margin:14px 0 0; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; font-size:14px; color:#1e3a8a;}
+.agent-bar b{color:var(--blue);}
+.agent-bar svg{width:16px; height:16px; vertical-align:-2px;}
+
+/* app install page */
+.app-hero{text-align:center; padding:44px 0 30px;}
+.app-hero .appic{width:96px; height:96px; border-radius:22px; margin:0 auto 14px; box-shadow:0 14px 30px rgba(30,64,175,.25);}
+.app-hero h1{font-size:30px; color:var(--blue); margin-bottom:8px;}
+.app-hero p{color:var(--muted); font-size:15px; max-width:520px; margin:0 auto;}
+.app-cta{display:flex; flex-direction:column; align-items:center; gap:10px; margin:22px 0 6px;}
+.app-cta .btn{font-size:17px; padding:14px 34px;}
+.app-note{font-size:13px; color:var(--muted);}
+.app-cols{display:grid; grid-template-columns:1fr 1fr; gap:16px;}
+.app-card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px;}
+.app-card h3{color:var(--blue); font-size:17px; margin-bottom:12px; display:flex; align-items:center; gap:8px;}
+.app-card ol{padding-left:20px; font-size:14.5px; color:#334155;}
+.app-card ol li{margin-bottom:8px;}
+.app-feat{background:#fff; border-top:1px solid var(--line);}
+.app-feat .fgrid{display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px;}
+.app-feat .fitem{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; font-size:14px; color:#334155;}
+.app-feat .fitem b{display:block; color:var(--blue); margin-bottom:4px;}
 @media(max-width:640px){
   .hero h1{font-size:28px;}
   .hero{padding:40px 0 48px;}
@@ -284,6 +306,7 @@ table.tbl tr:hover td{background:#f8fafc;}
   .kv{grid-template-columns:1fr; gap:2px;}
   .kv dt{margin-top:8px;}
   .fee-tag{margin-left:0;}
+  .app-cols{grid-template-columns:1fr;}
 }
 @media print{
   header.site, footer.site, .floats, .topbar, .no-print{display:none !important;}
@@ -307,6 +330,15 @@ function layout(title, bodyHtml, active = '') {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${esc(title)} | ${config.BRAND.en}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1e40af">
+<meta name="description" content="${esc(config.BRAND.hi)} — ${esc(config.BRAND.tagline)} आय, जाति, निवास प्रमाण पत्र, PAN, ई-श्रम, राशन कार्ड, MSME, GST और सभी मुख्यमंत्री योजनाएँ।">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="जन सेवा">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>${css}</style>
@@ -315,7 +347,10 @@ function layout(title, bodyHtml, active = '') {
 <div class="topbar">
   <div class="wrap">
     <span>दस्तावेज़ घर बैठे भेजें — फॉर्म हम भर देंगे</span>
-    <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
+    <span style="display:inline-flex; gap:14px; align-items:center;">
+      <a href="/app">${I.phone} ऐप डाउनलोड करें</a>
+      <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${I.chat} WhatsApp: ${esc(config.PHONE_DISPLAY)}</a>
+    </span>
   </div>
 </div>
 <header class="site">
@@ -337,6 +372,7 @@ ${bodyHtml}
       </div>
       <div>
         <h4>जरूरी लिंक</h4>
+        <a href="/app">मोबाइल ऐप डाउनलोड करें</a>
         <a href="/sevayen">सभी सेवाएँ</a>
         <a href="/status">फॉर्म स्टेटस चेक करें</a>
         <a href="/#contact">संपर्क करें</a>
@@ -358,6 +394,40 @@ ${bodyHtml}
 <div class="floats">
   <a class="fwa" href="https://wa.me/${config.WHATSAPP}?text=${encodeURIComponent('नमस्ते! मुझे सेवा के बारे में जानकारी चाहिए।')}" target="_blank" rel="noopener" title="WhatsApp">${I.chat}</a>
 </div>
+<script>
+// ---------- PWA: install prompt + service worker ----------
+(function(){
+  var deferred = null;
+  function anyBtn(){ return document.querySelectorAll('.js-install').length; }
+  function showBtns(){
+    document.querySelectorAll('.js-install').forEach(function(b){
+      b.style.display = 'inline-flex';
+      b.addEventListener('click', function(ev){
+        ev.preventDefault();
+        if (deferred) {
+          deferred.prompt();
+          deferred.userChoice.then(function(){ deferred = null; });
+        } else {
+          location.href = '/app';
+        }
+      });
+    });
+  }
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    deferred = e;
+    showBtns();
+  });
+  if (anyBtn() && deferred) showBtns();
+  // iOS pe button hamesha dikhe (instructions page par le jayega)
+  if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) showBtns();
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function(){
+      navigator.serviceWorker.register('/sw.js').catch(function(){});
+    });
+  }
+})();
+</script>
 </body>
 </html>`;
 }
@@ -424,6 +494,7 @@ function homePage(services, settings) {
       <span class="chip">दस्तावेज़ की पूरी सूची</span>
       <span class="chip">स्टेटस चेक सुविधा</span>
       <span class="chip">UPI भुगतान</span>
+      <a class="chip chip-app" href="/app" style="color:#fff; font-weight:700;">${I.phone} ऐप डाउनलोड करें — Mobile App</a>
     </div>
   </div>
 </section>
@@ -617,8 +688,18 @@ function serviceDetailPage(svc, session, settings) {
   const commons = commonFields.map(fieldHtml).join('');
   const addr = addressFields.map(fieldHtml).join('');
 
+  // एजेंट/एडमिन लॉगिन हो तो साफ संदेश — "आप अपनी ID से भर रहे हैं"
+  const loginBar = session ? `
+  <div class="wrap">
+    <div class="agent-bar">
+      <span>${I.idcard} आप <b>${esc(session.name)}</b> (ID: <b>${esc(session.user)}</b>) की ओर से फॉर्म भर रहे हैं — आवेदन आपके ${session.role === 'admin' ? 'एडमिन' : 'Agent'} ID से जुड़ेगा। ग्राहक की जानकारी फॉर्म में भरें। यहाँ UPI पेमेंट ज़रूरी नहीं — फीस बाद में <b>नकद/उधार</b> दर्ज कर सकते हैं।</span>
+      <a class="btn sm out" href="${session.role === 'admin' ? '/admin' : '/agent'}" target="_blank" rel="noopener">मेरे आवेदन देखें</a>
+    </div>
+  </div>` : '';
+
   const body = `
 <div class="wrap crumbs"><a href="/">होम</a> &rsaquo; <a href="/sevayen">सेवाएँ</a> &rsaquo; ${esc(svc.name)}</div>
+${loginBar}
 <div class="wrap">
   <div class="svc-head">
     <div class="ic" style="background:${svc.color}">${I[svc.icon]}</div>
@@ -773,6 +854,97 @@ function serviceDetailPage(svc, session, settings) {
 })();
 </script>`;
   return layout(svc.name + ' — फॉर्म भरें', body);
+}
+
+// ---------- app install page ----------
+function appInstallPage() {
+  const isIOS = false; // client JS se bhi button chalega; yahan default
+  void isIOS;
+  const body = `
+<section class="app-hero">
+  <div class="wrap">
+    <img class="appic" src="/icons/icon-192.png" alt="जन सेवा ऐप आइकन">
+    <h1>मोबाइल ऐप डाउनलोड करें 📱</h1>
+    <p>${esc(config.BRAND.hi)} का ऐप अपने फोन की होम स्क्रीन पर लगाएँ — फिर <b>Play Store की तरह आइकन से सीधे खुलेगा</b>, पूरा ऐप जैसा। कोई बड़ा डाउनलोड नहीं, सिर्फ 2 मिनट का काम।</p>
+    <div class="app-cta">
+      <button type="button" class="btn orange js-install" style="display:none;">📲 अभी ऐप इंस्टॉल करें — 1 क्लिक</button>
+      <span class="app-note">बटन न दिखे तो नीचे अपने फोन के हिसाब से आसान स्टेप अपनाएँ</span>
+      <a class="btn out" href="/sevayen">पहले सेवाएँ देखें</a>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="app-cols">
+      <div class="app-card">
+        <h3>🤖 Android फोन (Chrome / ब्राउज़र)</h3>
+        <ol>
+          <li>इस वेबसाइट को <b>Chrome</b> में खोलें: <b>${esc(config.BRAND.en)}</b> — पता चले तो ऊपर एड्रेस बार में लिखें</li>
+          <li>ऊपर <b>⋮ (तीन बिंदु)</b> पर टैप करें</li>
+          <li><b>“Add to Home screen” / “Install app”</b> चुनें</li>
+          <li><b>Install</b> दबाएँ — होम स्क्रीन पर <b>“जन सेवा”</b> आइकन आ जाएगा ✅</li>
+        </ol>
+      </div>
+      <div class="app-card">
+        <h3>🍎 iPhone / iPad (Safari)</h3>
+        <ol>
+          <li>यह वेबसाइट <b>Safari</b> में खोलें (Chrome में नहीं — Safari ही चलेगा)</li>
+          <li>नीचे बीच में <b>Share (⬆️)</b> बटन दबाएँ</li>
+          <li>सूची में नीचे जाकर <b>“Add to Home Screen”</b> चुनें</li>
+          <li><b>Add</b> दबाएँ — होम स्क्रीन पर ऐप आइकन आ जाएगा ✅</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="app-feat">
+  <div class="wrap">
+    <div class="sec-h"><h2>ऐप में क्या-क्या मिलेगा?</h2><p>वही पूरी सेवा — बस होम स्क्रीन से सीधे खुलेगा</p></div>
+    <div class="fgrid">
+      <div class="fitem"><b>सभी ${services.length}+ सेवाएँ</b>आय, जाति, निवास, PAN, ई-श्रम, राशन कार्ड, MSME, GST और सभी मुख्यमंत्री योजनाएँ</div>
+      <div class="fitem"><b>घर बैठे फॉर्म भरें</b>फोटो/दस्तावेज़ अपलोड करें — बाकी हम भर देंगे</div>
+      <div class="fitem"><b>UPI भुगतान</b>QR स्कैन करें, स्क्रीनशॉट अपलोड करें — बस हो गया</div>
+      <div class="fitem"><b>स्टेटस चेक</b>रसीद नंबर या मोबाइल नंबर से आवेदन की हालत देखें</div>
+    </div>
+  </div>
+</section>
+
+<script>
+// Chrome: beforeinstallprompt event aya to 1-click button dikhao
+(function(){
+  var btn = document.querySelector('.js-install');
+  if (!btn) return;
+  var deferred = null;
+  window.addEventListener('beforeinstallprompt', function(e){
+    e.preventDefault();
+    deferred = e;
+    btn.style.display = 'inline-flex';
+  });
+  // agar event pehle aa chuka hai to thodi der baad try karo
+  setTimeout(function(){
+    window.addEventListener('beforeinstallprompt', function(e){
+      e.preventDefault(); deferred = e; btn.style.display = 'inline-flex';
+    });
+  }, 300);
+  // agar installable nahi hai (iOS / installed) — button ko instructions ke upper rakhne ki zaroorat nahi
+  btn.addEventListener('click', function(){
+    if (deferred) {
+      deferred.prompt();
+      deferred.userChoice.then(function(){ deferred = null; btn.style.display = 'none'; });
+    }
+  });
+  // installed hone ke baad Standalone me khulega
+  if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) {
+    var cta = document.querySelector('.app-cta .btn.orange');
+    if (cta) { cta.style.display = 'none'; }
+    var note = document.querySelector('.app-note');
+    if (note) note.innerHTML = '<b style="color:var(--green)">✅ ऐप पहले से लगा है — आप होम स्क्रीन से खोल रहे हैं।</b>';
+  }
+})();
+</script>`;
+  return layout('ऐप डाउनलोड करें', body, 'app');
 }
 
 // ---------- status page ----------
@@ -931,5 +1103,5 @@ function errorPage(msg, backHref) {
 
 module.exports = {
   esc, I, badge, STATUS, css,
-  homePage, servicesPage, serviceDetailPage, statusPage, receiptPage, errorPage,
+  homePage, servicesPage, serviceDetailPage, appInstallPage, statusPage, receiptPage, errorPage,
 };
