@@ -72,17 +72,37 @@ function gitApiBase() {
   return 'https://api.github.com/repos/' + process.env.GITHUB_DB_REPO + '/contents/';
 }
 
+// GitHub API timeouts + secondary-rate-limit handling
+const GIT_TIMEOUT = 15000;
+function fetchTO(url, opts) {
+  return fetch(url, Object.assign({}, opts, { signal: AbortSignal.timeout(GIT_TIMEOUT) }));
+}
+function gitHeaders() {
+  return {
+    Authorization: 'Bearer ' + process.env.GITHUB_DB_TOKEN,
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'harshish-jan-seva',
+  };
+}
+function retryableGitErr(status, msg) {
+  // 403 (abuse/secondary limit), 429 (rate limit), 5xx — thodi der me dobara try karo
+  if (status === 403 || status === 429 || status >= 500) {
+    const e = new Error('git retryable: ' + status + ' ' + String(msg || '').slice(0, 120));
+    e.code = 'GIT_RETRY';
+    return e;
+  }
+  return null;
+}
+
 async function gitGet(key) {
   const url = gitApiBase() + encodeURIComponent(key) + '?ref=' + encodeURIComponent(process.env.GITHUB_DB_BRANCH || 'main');
-  const res = await fetch(url, {
-    headers: {
-      Authorization: 'Bearer ' + process.env.GITHUB_DB_TOKEN,
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'harshish-jan-seva',
-    },
-  });
+  const res = await fetchTO(url, { headers: gitHeaders() });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error('github get failed: ' + res.status + ' ' + (await res.text()).slice(0, 200));
+  if (!res.ok) {
+    const r = retryableGitErr(res.status, await res.text().catch(() => ''));
+    if (r) throw r;
+    throw new Error('github get failed: ' + res.status);
+  }
   const j = await res.json();
   const buf = Buffer.from(String(j.content || '').replace(/\n/g, ''), 'base64');
   return { text: decrypt(buf).toString('utf8'), sha: j.sha };
@@ -95,14 +115,9 @@ async function gitPut(key, text, sha) {
     branch: process.env.GITHUB_DB_BRANCH || 'main',
   };
   if (sha) body.sha = sha;
-  const res = await fetch(gitApiBase() + encodeURIComponent(key), {
+  const res = await fetchTO(gitApiBase() + encodeURIComponent(key), {
     method: 'PUT',
-    headers: {
-      Authorization: 'Bearer ' + process.env.GITHUB_DB_TOKEN,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-      'User-Agent': 'harshish-jan-seva',
-    },
+    headers: Object.assign({}, gitHeaders(), { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
   if (res.status === 409 || res.status === 422) {
@@ -110,7 +125,11 @@ async function gitPut(key, text, sha) {
     e.code = 'GIT_CONFLICT';
     throw e;
   }
-  if (!res.ok) throw new Error('github put failed: ' + res.status + ' ' + (await res.text()).slice(0, 200));
+  if (!res.ok) {
+    const r = retryableGitErr(res.status, await res.text().catch(() => ''));
+    if (r) throw r;
+    throw new Error('github put failed: ' + res.status);
+  }
 }
 
 async function readDoc(key) {

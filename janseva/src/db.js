@@ -83,7 +83,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // - same instance me chain se serialize
 // - GitHub mode me sha-based optimistic concurrency: dusre instance ne beech
 //   me likh diya to GIT_CONFLICT aata hai -> fresh data par mutator dobara
-//   chalta hai (max 10 tries) => submissions KABHI kho nahi jaate
+//   chalta hai (max tries) => submissions KABHI kho nahi jaate
+// - GIT_RETRY (403/429/5xx rate-limit/abuse) par bhi backoff se retry
 async function atomically(mutator, tries = 0) {
   const run = async () => {
     const doc = await storage.readDoc(DB_KEY);
@@ -93,8 +94,11 @@ async function atomically(mutator, tries = 0) {
       await storage.writeDoc(DB_KEY, JSON.stringify(db), doc ? doc.sha : undefined);
       return out;
     } catch (e) {
-      if (e && e.code === 'GIT_CONFLICT' && tries < 10) {
-        await sleep(150 + Math.floor(Math.random() * 250));
+      const retryable = e && (e.code === 'GIT_CONFLICT' || e.code === 'GIT_RETRY');
+      if (retryable && tries < 12) {
+        // conflict: chhota random wait | rate-limit: lamba wait
+        const base = e.code === 'GIT_RETRY' ? 1200 : 150;
+        await sleep(base + Math.floor(Math.random() * (e.code === 'GIT_RETRY' ? 1800 : 250)));
         return atomically(mutator, tries + 1);
       }
       throw e;
