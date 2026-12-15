@@ -38,10 +38,8 @@ const DEFAULT_AGENTS = [
 
 // (rate har agent par config.DEFAULT_COMMISSION se aata hai)
 
-async function load() {
-  const text = await storage.readText(DB_KEY);
-  let db = null;
-  try { db = text ? JSON.parse(text) : null; } catch (e) { db = null; }
+// db shape normalize + pehli baar seed (agents)
+function normalize(db) {
   if (!db || !Array.isArray(db.submissions)) db = { submissions: [], counter: 0 };
   if (!db.settings || typeof db.settings !== 'object') db.settings = {};
   if (!Array.isArray(db.agents)) db.agents = [];
@@ -66,21 +64,45 @@ async function load() {
   return db;
 }
 
-async function save(db) {
-  await storage.writeText(DB_KEY, JSON.stringify(db));
+function parseDoc(doc) {
+  let db = null;
+  try { db = doc && doc.text ? JSON.parse(doc.text) : null; } catch (e) { db = null; }
+  return normalize(db);
+}
+
+async function load() {
+  const doc = await storage.readDoc(DB_KEY);
+  return parseDoc(doc);
 }
 
 // ek-ek write queue (same instance ki races se bachav)
 let chain = Promise.resolve();
-function atomically(mutator) {
-  const run = chain.then(async () => {
-    const db = await load();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ATOMIC read-modify-write:
+// - same instance me chain se serialize
+// - GitHub mode me sha-based optimistic concurrency: dusre instance ne beech
+//   me likh diya to GIT_CONFLICT aata hai -> fresh data par mutator dobara
+//   chalta hai (max 10 tries) => submissions KABHI kho nahi jaate
+async function atomically(mutator, tries = 0) {
+  const run = async () => {
+    const doc = await storage.readDoc(DB_KEY);
+    const db = parseDoc(doc);
     const out = await mutator(db);
-    await save(db);
-    return out;
-  });
-  chain = run.then(() => undefined, () => undefined);
-  return run;
+    try {
+      await storage.writeDoc(DB_KEY, JSON.stringify(db), doc ? doc.sha : undefined);
+      return out;
+    } catch (e) {
+      if (e && e.code === 'GIT_CONFLICT' && tries < 10) {
+        await sleep(150 + Math.floor(Math.random() * 250));
+        return atomically(mutator, tries + 1);
+      }
+      throw e;
+    }
+  };
+  const p = chain.then(run, run);
+  chain = p.then(() => undefined, () => undefined);
+  return p;
 }
 
 function newReceiptNo(db) {

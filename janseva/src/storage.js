@@ -1,15 +1,21 @@
 // ============================================================
-//  Storage layer — local fs (dev) OR Vercel Blob (live deploy)
-//  Vercel par fs read-only hota hai, isliye db.json + uploads
-//  sab Vercel Blob par jaate hain (AES-256-GCM encrypt karke,
-//  taaki URL pata ho to bhi content padha na ja sake).
+//  Storage layer — local fs (dev) OR Vercel Blob (files) OR GitHub (db.json)
+//  - db.json (chhota JSON document): GitHub Contents API par — strongly
+//    consistent hai (sha optimistic concurrency) — Vercel Blob list()
+//    eventually-consistent hai isliye submissions kho jaate the!
+//  - uploads (photos/PDF): Vercel Blob (immutable files, path-based read)
+//  - dev mode (na env ho): local fs
+//  Blob mode me db AES-256-GCM encrypt hota hai taaki URL pata ho to bhi
+//  content padha na ja sake. GitHub par bhi encrypted hi jaata hai.
 // ============================================================
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const config = require('./config');
 
-// Blob mode tabhi jab BLOB_READ_WRITE_TOKEN env me ho (Vercel par auto set)
+// GitHub DB mode (db.json ke liye) — env: GITHUB_DB_TOKEN + GITHUB_DB_REPO
+const isGit = () => Boolean(process.env.GITHUB_DB_TOKEN && process.env.GITHUB_DB_REPO);
+// Blob mode (uploads ke liye) — Vercel par auto set
 const isBlob = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
 let blobMod = null;
@@ -57,24 +63,86 @@ function localDbPath(key) {
 }
 
 // ---------- db.json (text) ----------
-// NOTE: blob par addRandomSuffix:false wali SAME key overwrite karne par CDN
-// purana cached content deta hai (read-your-writes nahi hota). Isliye db ke
-// liye versioned writes (unique key) + list se latest version read karte hain.
-async function readText(key) {
-  const doc = await readLatestDoc(key);
-  return doc ? doc.text : null;
+// GitHub mode: readDoc() -> { text, sha } | null  (sha = optimistic-concurrency ref)
+// writeDoc(text, sha) — sha purani wala ho to GitHub 409 deta hai (conflict) =>
+//                       db.js retry karta hai. Strong consistency — data kabhi nahi khota.
+// Blob mode: versioned keys + list() (PURANA tarika — ab sirf import/fallback ke liye)
+// fs mode: local file
+function gitApiBase() {
+  return 'https://api.github.com/repos/' + process.env.GITHUB_DB_REPO + '/contents/';
 }
 
-async function writeText(key, text) {
-  await writeNewDoc(key, text);
+async function gitGet(key) {
+  const url = gitApiBase() + encodeURIComponent(key) + '?ref=' + encodeURIComponent(process.env.GITHUB_DB_BRANCH || 'main');
+  const res = await fetch(url, {
+    headers: {
+      Authorization: 'Bearer ' + process.env.GITHUB_DB_TOKEN,
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'harshish-jan-seva',
+    },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('github get failed: ' + res.status + ' ' + (await res.text()).slice(0, 200));
+  const j = await res.json();
+  const buf = Buffer.from(String(j.content || '').replace(/\n/g, ''), 'base64');
+  return { text: decrypt(buf).toString('utf8'), sha: j.sha };
 }
 
-// sabse nayi db version dhoondo aur uska content lao
-async function readLatestDoc(key) {
-  if (!isBlob()) {
-    const p = localDbPath(key);
-    return fs.existsSync(p) ? { text: fs.readFileSync(p, 'utf8'), key } : null;
+async function gitPut(key, text, sha) {
+  const body = {
+    message: 'hjs db update ' + new Date().toISOString(),
+    content: encrypt(Buffer.from(text, 'utf8')).toString('base64'),
+    branch: process.env.GITHUB_DB_BRANCH || 'main',
+  };
+  if (sha) body.sha = sha;
+  const res = await fetch(gitApiBase() + encodeURIComponent(key), {
+    method: 'PUT',
+    headers: {
+      Authorization: 'Bearer ' + process.env.GITHUB_DB_TOKEN,
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'User-Agent': 'harshish-jan-seva',
+    },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 409 || res.status === 422) {
+    const e = new Error('conflict');
+    e.code = 'GIT_CONFLICT';
+    throw e;
   }
+  if (!res.ok) throw new Error('github put failed: ' + res.status + ' ' + (await res.text()).slice(0, 200));
+}
+
+async function readDoc(key) {
+  if (isGit()) {
+    const doc = await gitGet(key);
+    if (doc) return doc;
+    // naya data-repo khali hai -> purana blob db ek baar import karo (migration)
+    if (isBlob()) {
+      const imp = await readLatestDocBlob(key);
+      if (imp) {
+        await gitPut(key, imp.text, null);
+        return { text: imp.text, sha: null };
+      }
+    }
+    return null;
+  }
+  if (isBlob()) {
+    const doc = await readLatestDocBlob(key);
+    return doc ? { text: doc.text, sha: null } : null;
+  }
+  const p = localDbPath(key);
+  return fs.existsSync(p) ? { text: fs.readFileSync(p, 'utf8'), sha: null } : null;
+}
+
+// atomically ke liye — conflict retry db.js me
+async function writeDoc(key, text, sha) {
+  if (isGit()) return gitPut(key, text, sha);
+  return writeNewDoc(key, text);
+}
+
+// sabse nayi db version dhoondo aur uska content lao (blob — sirf import/fallback)
+async function readLatestDocBlob(key) {
   const { list } = blob();
   const res = await list({ prefix: key + '.', limit: 100 });
   const blobs = (res.blobs || [])
@@ -153,4 +221,4 @@ async function getFile(baseName) {
   return fs.readFileSync(p);
 }
 
-module.exports = { isBlob, readText, writeText, readLatestDoc, writeNewDoc, putFile, getFile };
+module.exports = { isGit, isBlob, readDoc, writeDoc, readLatestDocBlob, writeNewDoc, putFile, getFile };

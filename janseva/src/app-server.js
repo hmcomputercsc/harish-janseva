@@ -293,6 +293,23 @@ async function applyHandler(req, res, svc) {
     if (f.required && !fields[f.name]) problems.push(f.label + ' ज़रूरी है');
   });
 
+  // ज़रूरी दस्तावेज़: non-optional upload slots me se कम से कम एक फाइल होनी चाहिए
+  // (ग्रामीण/शहरी area ke hisaab se; वैकल्पिक slots check nahi hote)
+  // — pehle agents bina document ke aavedan jama kar pa rahe the (0 फाइल)
+  const areaVal = String(fields.area || '').startsWith('शहरी') ? 'urban' : 'rural';
+  const reqDocLabels = [];
+  let reqDocHit = false;
+  (svc.docUploads || []).forEach((d, i) => {
+    const o = typeof d === 'string' ? { label: d } : d;
+    if (o.optional) return;
+    if (o.area && o.area !== areaVal) return;
+    reqDocLabels.push(o.label);
+    if (req.files && req.files['doc' + i] && req.files['doc' + i].length) reqDocHit = true;
+  });
+  if (reqDocLabels.length && !reqDocHit && !((req.files && req.files.docExtra) || []).length) {
+    problems.push('ज़रूरी दस्तावेज़ की फोटो/PDF अपलोड करें (' + reqDocLabels[0] + ' वगैरह) — बिना दस्तावेज़ आवेदन जमा नहीं होगा।');
+  }
+
   // UPI PAYMENT: केवल बाहर से (बिना agent/admin login) — स्क्रीनशॉट ज़रूरी
   const isAgent = Boolean(session);
   const payFiles = (req.files && req.files.docPay) || [];

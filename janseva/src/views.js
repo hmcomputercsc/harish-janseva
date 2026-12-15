@@ -686,12 +686,15 @@ function serviceDetailPage(svc, session, settings) {
   const uploads = svc.docUploads.map((d, i) => {
     const o = typeof d === 'string' ? { label: d } : d;
     const areaAttr = o.area ? ` data-area="${o.area}"` : '';
-    const optNote = o.optional ? ' <i style="color:var(--muted);font-weight:500">(वैकल्पिक — हो तो दें)</i>' : '';
+    const reqAttr = o.optional ? '' : ' data-req="1"';
+    const optNote = o.optional
+      ? ' <i style="color:var(--muted);font-weight:500">(वैकल्पिक — हो तो दें)</i>'
+      : ' <i style="color:#b91c1c;font-weight:700">(ज़रूरी)</i>';
     return `
-    <div class="fg full upl"${areaAttr}>
-      <label>${esc(o.label)} — फोटो / PDF${optNote} <i style="color:var(--muted);font-weight:500">(अपलोड करें)</i></label>
+    <div class="fg full upl"${areaAttr}${reqAttr}>
+      <label>${esc(o.label)} — फोटो / PDF${optNote}</label>
       <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
-      <small>JPG / PNG / PDF — हर फाइल 3 MB तक। सभी फाइलों का कुल 4 MB से कम रखें। अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं।</small>
+      <small>${o.optional ? 'वैकल्पिक — अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं। ' : 'ज़रूरी — फोटो साफ लें, पूरा दस्तावेज़ दिखे। '}(फोटो अपने आप छोटी हो जाएगी) JPG / PNG / PDF — हर फाइल 3 MB तक।</small>
     </div>`;
   }).join('');
 
@@ -903,6 +906,26 @@ ${loginBar}
   var total = 0;
   f.querySelectorAll('input[type=file]').forEach(function(inp){ Array.prototype.forEach.call(inp.files, function(x){ total += x.size; }); });
   if (total > 4 * 1024 * 1024){ e.preventDefault(); alert('सभी फाइलों का कुल आकार 4 MB से ज़्यादा है। कुछ फाइलें छोटी करें या बाद में WhatsApp पर भेजें।'); return; }
+  // ज़रूरी दस्तावेज़ check — area (ग्रामीण/शहरी) ke hisaab se jo slots dikh rahe hain
+  var areaVal = 'rural';
+  var ar = f.querySelector('[name=area]:checked'); if (ar) areaVal = ar.value;
+  var missingReq = null;
+  f.querySelectorAll('.upl[data-req]').forEach(function(el){
+    if (el.style.display === 'none') return;
+    if (el.getAttribute('data-area') && el.getAttribute('data-area') !== areaVal) return;
+    var inp = el.querySelector('input[type=file]');
+    if (inp && inp.files && inp.files.length) return;
+    if (!missingReq) {
+      var lab = el.querySelector('label');
+      missingReq = lab ? lab.textContent.trim().split('—')[0].trim() : 'ज़रूरी दस्तावेज़';
+    }
+  });
+  var extraIn = f.querySelector('[name=docExtra]');
+  if (missingReq && !(extraIn && extraIn.files && extraIn.files.length)) {
+    e.preventDefault();
+    alert('ज़रूरी दस्तावेज़ (' + missingReq + ' वगैरह) की फोटो/PDF अपलोड करें — बिना दस्तावेज़ आवेदन जमा नहीं होगा।');
+    return;
+  }
   var mob = f.querySelector('[name=mobile]');
   if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
   var ad = f.querySelector('[name=aadhaar]');
@@ -946,6 +969,7 @@ function appInstallPage() {
           <li>डाउनलोड पूरा होने पर <b>“Open / खोलें”</b> दबाएँ (या Notification या Downloads से फाइल खोलें)</li>
           <li>फोन पूछे <b>“अज्ञात स्रोत / Install unknown apps”</b> तो <b>Allow करें</b> → वापस आकर <b>Install</b> दबाएँ</li>
           <li>होम स्क्रीन पर <b>“जन सेवा”</b> आइकन आ जाएगा ✅ — अब सीधे ऐप से सारा काम करें</li>
+          <li>अगर ऐप में कभी <b>फाइल/कैमरा अपलोड न खुले</b> — तो बिना घबराए Chrome में <b>harshish-jan-seva.vercel.app</b> खोलकर वही फॉर्म भरें, सब कुछ वहीं चलेगा ✅</li>
         </ol>
       </div>
       <div class="app-card">

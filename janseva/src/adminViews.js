@@ -312,9 +312,23 @@ function detailFields(sub) {
 }
 
 function detailDocs(sub) {
-  return (sub.docs || []).map((d) =>
+  const links = (sub.docs || []).map((d) =>
     `<a class="doc-link" href="/uploads/${d.filename}" target="_blank">${I.doc} ${esc(d.label)} — देखें (${Math.round(d.size / 1024)} KB)</a>`
-  ).join('') || '<span style="color:var(--muted); font-size:14px;">कोई दस्तावेज़ अपलोड नहीं — WhatsApp पर माँग लें</span>';
+  ).join('');
+  if (links) return links;
+  // koi doc nahi — agar ye service documents mangti hai to saaf warning + WhatsApp button
+  const svc = svcBySlug[sub.serviceSlug];
+  const needsDocs = svc && (svc.docUploads || []).some((d) => (typeof d === 'string' ? { label: d } : d).optional !== true);
+  if (!needsDocs) return '<span style="color:var(--muted); font-size:14px;">कोई दस्तावेज़ अपलोड नहीं</span>';
+  const waPhone = String((sub.fields && sub.fields.mobile) || '').replace(/\D/g, '');
+  const waLink = /^\d{10}$/.test(waPhone)
+    ? `https://wa.me/91${waPhone}?text=${encodeURIComponent(`नमस्ते ${sub.fields.name || ''} जी! आपके आवेदन ${sub.receipt} (${sub.serviceName}) में दस्तावेज़ की फोटो/PDF नहीं मिली है। कृपया आधार कार्ड, फोटो और बाकी ज़रूरी दस्तावेज़ इसी WhatsApp पर भेज दें। धन्यवाद!`)}` : '';
+  return `
+  <div style="background:#fef2f2; border:1.5px solid #fecaca; border-radius:12px; padding:12px 14px;">
+    <b style="color:#b91c1c;">⚠️ इस आवेदन में कोई दस्तावेज़ अपलोड नहीं हुआ</b>
+    <div style="font-size:13px; color:#7f1d1d; margin:4px 0 10px;">यह सेवा बिना दस्तावेज़ पूरी नहीं हो सकती — अब यह सुधार हो गया है (नए आवेदन में दस्तावेज़ ज़रूरी हैं)। पुराने आवेदन के लिए ग्राहक/एजेंट से WhatsApp पर मांग लें।</div>
+    ${waLink ? `<a class="btn sm orange" href="${waLink}" target="_blank" rel="noopener">WhatsApp पर दस्तावेज़ मांगें</a>` : ''}
+  </div>`;
 }
 
 function detailHeadStats(sub) {
