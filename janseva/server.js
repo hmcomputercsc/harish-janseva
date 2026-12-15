@@ -189,7 +189,7 @@ app.get('/sevayen', (req, res) => res.send(views.servicesPage(services)));
 app.get('/seva/:slug', wrap(async (req, res) => {
   const svc = services.find((s) => s.slug === req.params.slug);
   if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
-  res.send(views.serviceDetailPage(svc, getSession(req), await db.getSettings()));
+  res.send(views.serviceDetailPage(svc, await getSession(req), await db.getSettings()));
 }));
 
 // app install page (PWA)
