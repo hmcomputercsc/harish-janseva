@@ -1,0 +1,526 @@
+     1→// ============================================================
+     2→//  Admin + Agent panel pages
+     3→//  - Super admin: sab data, approval/reject, CSV, delete
+     4→//  - Agent: sirf apne submit kiye kaam
+     5→// ============================================================
+     6→const { esc, I, badge, STATUS } = require('./views');
+     7→const config = require('./config');
+     8→const { services } = require('./services');
+     9→
+    10→const svcBySlug = {};
+    11→services.forEach((s) => (svcBySlug[s.slug] = s));
+    12→
+    13→const LABELS = {};
+    14→[...require('./services').commonFields, ...require('./services').addressFields].forEach((f) => (LABELS[f.name] = f.label));
+    15→LABELS.applicant_type = 'आवेदन प्रकार';
+    16→LABELS.area = 'क्षेत्र (ग्रामीण/शहरी)';
+    17→function fieldLabel(k) {
+    18→  return LABELS[k] || k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    19→}
+    20→
+    21→// ---------- फीस जमा/बाकी (payment tracking) ----------
+    22→function payBadge(sub) {
+    23→  const nakad = sub.payStatus === 'nakad';
+    24→  const amt = sub.payAmount ? ' · ₹' + esc(sub.payAmount) : '';
+    25→  return nakad
+    26→    ? `<span class="pay-badge paid">नकद${amt}</span>`
+    27→    : `<span class="pay-badge due">उधार${amt}</span>`;
+    28→}
+    29→
+    30→function payBox(sub, action) {
+    31→  const nakad = sub.payStatus === 'nakad';
+    32→  const shot = (sub.docs || []).find((d) => d.label && /स्क्रीनशॉट/i.test(d.label));
+    33→  return `
+    34→    <div class="pay-box ${nakad ? 'paid' : 'due'}">
+    35→      <h2 style="margin-bottom:8px;">${I.rupee} फीस — नकद / उधार</h2>
+    36→      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+    37→        ${nakad ? '<span class="pay-badge paid">नकद में मिल गई</span>' : '<span class="pay-badge due">उधार पर है — बाकी</span>'}
+    38→        ${sub.payAmount ? `<b style="font-size:16px;">₹${esc(sub.payAmount)}</b>` : ''}
+    39→      </div>
+    40→      ${shot ? `<div style="margin-bottom:12px;"><a class="doc-link" href="/uploads/${esc(shot.filename)}" target="_blank">${I.doc} पेमेंट स्क्रीनशॉट देखें</a></div>` : ''}
+    41→      <form method="POST" action="${action}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    42→        <input type="hidden" name="back" value="detail">
+    43→        <input type="number" name="payAmount" min="0" step="1" placeholder="राशि (₹) — optional" value="${esc(sub.payAmount || '')}" style="width:170px; padding:8px 10px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;">
+    44→        <button class="btn sm" style="background:var(--green)" name="payStatus" value="nakad" type="submit">नकद में मिली</button>
+    45→        <button class="btn sm danger" name="payStatus" value="udhar" type="submit">उधार पर है</button>
+    46→      </form>
+    47→      <small style="color:var(--muted); display:block; margin-top:7px;">Online (UPI स्क्रीनशॉट वाले) आवेदन अपने आप "नकद" में दर्ज होते हैं। दुकान पर फीस लेने के बाद "नकद में मिली" दबाएँ — उधार रहने देना हो तो "उधार पर है"। राशि भरना optional है।</small>
+    48→    </div>`;
+    49→}
+    50→
+    51→const adminCss = `
+    52→.admin-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:10px;}
+    53→.admin-head h1{font-size:24px; color:var(--blue);}
+    54→.admin-head .acts{display:flex; gap:8px; flex-wrap:wrap;}
+    55→.approve-box{background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:14px; padding:16px; margin-top:14px;}
+    56→.approve-box h2{color:#166534 !important;}
+    57→.reject-row{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+    58→.reject-row input{flex:1; min-width:200px; padding:9px 12px; border:1.5px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit;}
+    59→.agent-tag{display:inline-block; background:#eff6ff; color:var(--blue2); font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:99px;}
+    60→.pay-badge{display:inline-block; font-size:12px; font-weight:700; padding:3px 10px; border-radius:99px; white-space:nowrap;}
+    61→.pay-badge.paid{background:#dcfce7; color:#166534;}
+    62→.pay-badge.due{background:#fee2e2; color:#b91c1c;}
+    63→.pay-box{border:1.5px solid var(--line); border-radius:14px; padding:14px 16px; margin-top:14px; background:#fffbeb;}
+    64→.pay-box.paid{background:#f0fdf4;}
+    65→.pay-box h2{color:#92400e !important;}
+    66→.pay-box.paid h2{color:#166534 !important;}
+    67→`;
+    68→
+    69→function shell(title, body) {
+    70→  return `<!DOCTYPE html>
+    71→<html lang="hi">
+    72→<head>
+    73→<meta charset="UTF-8">
+    74→<meta name="viewport" content="width=device-width, initial-scale=1.0">
+    75→<title>${esc(title)} | ${config.BRAND.en}</title>
+    76→<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    77→<style>${baseCss()}</style>
+    78→<style>${adminCss}</style>
+    79→</head>
+    80→<body style="background:var(--bg);">
+    81→${body}
+    82→</body>
+    83→</html>`;
+    84→}
+    85→
+    86→// ---------- login (admin + agent dono yahin se) ----------
+    87→function loginPage(error) {
+    88→  const body = `
+    89→<div class="login-box">
+    90→  <h1>लॉगिन — Login</h1>
+    91→  <p>${esc(config.BRAND.hi)} — <b>एडमिन</b> और <b>एजेंट</b> दोनों यहीं से लॉगिन करें। Username = मोबाइल नंबर।</p>
+    92→  ${error ? `<div class="err">${esc(error)}</div>` : ''}
+    93→  <form method="POST" action="/login">
+    94→    <div class="fg">
+    95→      <label>Username (मोबाइल नंबर) <i>*</i></label>
+    96→      <input type="text" name="username" placeholder="जैसे: 7835908508" required autofocus>
+    97→    </div>
+    98→    <div class="fg" style="margin-top:10px;">
+    99→      <label>Password <i>*</i></label>
+   100→      <input type="password" name="password" placeholder="Password daalein" required>
+   101→    </div>
+   102→    <button class="btn" type="submit" style="width:100%; margin-top:14px;">Login करें</button>
+   103→  </form>
+   104→  <p style="margin-top:14px; text-align:center;"><a href="/">← Website par wapas jayein</a></p>
+   105→</div>`;
+   106→  return shell('Login', body);
+   107→}
+   108→
+   109→// ---------- status filter options ----------
+   110→const FILTER_STATUSES = ['approval_pending', 'pending', 'processing', 'completed', 'rejected', 'cancelled'];
+   111→
+   112→// ---------- agent waala row (admin table me) ----------
+   113→function agentTag(sub) {
+   114→  if (sub.agent) return `<span class="agent-tag">${I.chat} एजेंट: ${esc(sub.agent.phone)}</span>`;
+   115→  if (sub.payMethod === 'online-upi') return `<span class="agent-tag" style="background:#fff7ed; color:#9a3412;">Online — UPI स्क्रीनशॉट</span>`;
+   116→  return `<span style="color:var(--muted);font-size:12px;">सीधे (customer)</span>`;
+   117→}
+   118→
+   119→// ---------- SUPER ADMIN dashboard ----------
+   120→function adminDashboard({ st, subs, filters }) {
+   121→  const rows = subs.map((s) => {
+   122→    const svc = svcBySlug[s.serviceSlug];
+   123→    const approveBtn = s.status === 'approval_pending'
+   124→      ? `<form method="POST" action="/admin/approve/${s.id}" style="display:inline;">
+   125→           <button class="btn sm" style="background:var(--green)" type="submit">✓ Approve</button>
+   126→         </form> `
+   127→      : '';
+   128→    return `<tr>
+   129→      <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
+   130→      <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
+   131→      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small>${s.fields.applicant_type === 'नाबालिग (पिता आवेदक)' ? '<br><small style="color:#b45309;font-weight:600">नाबालिग आवेदन</small>' : ''}</td>
+   132→      <td>${agentTag(s)}</td>
+   133→      <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
+   134→      <td>${badge(s.status)}</td>
+   135→      <td>${payBadge(s)}</td>
+   136→      <td>${(s.docs || []).length} फाइल</td>
+   137→      <td style="white-space:nowrap;">
+   138→        ${approveBtn}<a class="btn sm out" href="/admin/detail/${s.id}">देखें</a>
+   139→      </td>
+   140→    </tr>`;
+   141→  }).join('');
+   142→
+   143→  const statusOptions = ['', ...FILTER_STATUSES].map((v) =>
+   144→    `<option value="${v}" ${filters.status === v ? 'selected' : ''}>${v ? STATUS[v].label : 'सभी Status'}</option>`).join('');
+   145→  const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
+   146→    services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
+   147→  ).join('');
+   148→  const payOptions = [
+   149→    ['', 'सभी फीस'],
+   150→    ['udhar', 'उधार — बाकी'],
+   151→    ['nakad', 'नकद — जमा'],
+   152→  ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
+   153→
+   154→  const body = `
+   155→<div class="adm-wrap">
+   156→  <div class="admin-head">
+   157→    <div>
+   158→      <h1>${esc(config.BRAND.hi)} — सुपर एडमिन पैनल</h1>
+   159→      <small style="color:var(--muted)">सभी आवेदन (customer + agent) यहाँ हैं। एजेंट के भेजे आवेदन Approve/Reject करें — "देखें" पर क्लिक करें।</small>
+   160→    </div>
+   161→    <div class="acts">
+   162→      <a class="btn sm orange" href="/admin/settings">⚙ Hero बैनर / UPI सेटिंग्स</a>
+   163→      <a class="btn sm out" href="/" target="_blank">Website dekhein</a>
+   164→      <a class="btn sm out" href="/admin/export.csv">Excel (CSV) Download</a>
+   165→      <a class="btn sm danger" href="/logout">Logout</a>
+   166→    </div>
+   167→  </div>
+   168→
+   169→  <div class="stat-grid">
+   170→    <div class="stat blue"><b>${st.total}</b><span>कुल आवेदन</span></div>
+   171→    <div class="stat blue"><b>${st.approval_pending}</b><span>स्वीकृति हेतु (एजेंट)</span></div>
+   172→    <div class="stat amber"><b>${st.pending}</b><span>नए (Pending)</span></div>
+   173→    <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
+   174→    <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
+   175→    <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
+   176→    <div class="stat red"><b>${st.cancelled}</b><span>रद्द</span></div>
+   177→    <div class="stat amber"><b>${st.pay_udhar}</b><span>फीस उधार (बाकी)</span></div>
+   178→    <div class="stat green"><b>${st.pay_nakad}</b><span>फीस नकद (जमा)</span></div>
+   179→  </div>
+   180→
+   181→  <form method="GET" action="/admin" class="filters">
+   182→    <select name="service">${svcOptions}</select>
+   183→    <select name="status">${statusOptions}</select>
+   184→    <select name="pay">${payOptions}</select>
+   185→    <input type="text" name="q" placeholder="नाम / मोबाइल / रसीद नंबर खोजें" value="${esc(filters.q || '')}">
+   186→    <button class="btn sm" type="submit">खोजें</button>
+   187→    <a class="btn sm out" href="/admin">साफ़ करें</a>
+   188→  </form>
+   189→
+   190→  <div class="table-scroll">
+   191→  <table class="tbl">
+   192→    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>किसने भेजा</th><th>बात करें</th><th>Status</th><th>फीस</th><th>Docs</th><th></th></tr></thead>
+   193→    <tbody>${rows || `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--muted)">अभी कोई आवेदन नहीं आया है। Customer या एजेंट फॉर्म भरेगा तो यहाँ दिखेगा।</td></tr>`}</tbody>
+   194→  </table>
+   195→  </div>
+   196→</div>`;
+   197→  return shell('सुपर एडमिन — Dashboard', body);
+   198→}
+   199→
+   200→// ---------- AGENT dashboard (sirf apna kaam) ----------
+   201→function agentDashboard({ st, subs, filters, agentName, agentPhone }) {
+   202→  const rows = subs.map((s) => {
+   203→    const svc = svcBySlug[s.serviceSlug];
+   204→    return `<tr>
+   205→      <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
+   206→      <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
+   207→      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small></td>
+   208→      <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
+   209→      <td>${badge(s.status)}${s.status === 'rejected' && s.rejectedReason ? `<br><small style="color:#b91c1c">कारण: ${esc(s.rejectedReason)}</small>` : ''}</td>
+   210→      <td>${payBadge(s)}</td>
+   211→      <td>${(s.docs || []).length} फाइल</td>
+   212→      <td><a class="btn sm out" href="/agent/detail/${s.id}">देखें</a></td>
+   213→    </tr>`;
+   214→  }).join('');
+   215→
+   216→  const statusOptions = ['', ...FILTER_STATUSES].map((v) =>
+   217→    `<option value="${v}" ${filters.status === v ? 'selected' : ''}>${v ? STATUS[v].label : 'सभी Status'}</option>`).join('');
+   218→  const svcOptions = ['<option value="">सभी सेवाएँ</option>'].concat(
+   219→    services.map((s) => `<option value="${s.slug}" ${filters.service === s.slug ? 'selected' : ''}>${esc(s.name)}</option>`)
+   220→  ).join('');
+   221→  const payOptions = [
+   222→    ['', 'सभी फीस'],
+   223→    ['udhar', 'उधार — बाकी'],
+   224→    ['nakad', 'नकद — जमा'],
+   225→  ].map(([v, l]) => `<option value="${v}" ${filters.pay === v ? 'selected' : ''}>${l}</option>`).join('');
+   226→
+   227→  // agent apni ID se koi bhi form bhar sake — sab services ka grid
+   228→  const svcGrid = services.map((s) => `
+   229→    <a class="svc-mini" href="/seva/${s.slug}" target="_blank" rel="noopener">
+   230→      <span class="mini-ic" style="background:${s.color}">${I[s.icon] || I.doc}</span>
+   231→      <span class="mini-body"><b>${esc(s.name)}</b><small>${esc(s.fee)}</small></span>
+   232→      <span class="mini-go">फॉर्म भरें →</span>
+   233→    </a>`).join('');
+   234→
+   235→  const body = `
+   236→<div class="adm-wrap">
+   237→  <div class="admin-head">
+   238→    <div>
+   239→      <h1>एजेंट पैनल — ${esc(agentName)}</h1>
+   240→      <small style="color:var(--muted)">Agent ID: <b>${esc(agentPhone)}</b> — आपके द्वारा जमा किए गए आवेदन। Submit के बाद हर आवेदन <b>स्वीकृति हेतु</b> एडमिन (${esc(config.PHONE_DISPLAY)}) के पास जाता है — Approve होने पर प्रक्रिया शुरू होगी।</small>
+   241→    </div>
+   242→    <div class="acts">
+   243→      <a class="btn sm out" href="/" target="_blank">नया फॉर्म भरें (Website)</a>
+   244→      <a class="btn sm danger" href="/logout">Logout</a>
+   245→    </div>
+   246→  </div>
+   247→
+   248→  <div class="svc-box">
+   249→    <div class="svc-box-h">📝 कोई भी फॉर्म भरें — आपकी Agent ID (${esc(agentPhone)}) से जुड़ेगा</div>
+   250→    <div class="svc-mini-grid">${svcGrid}</div>
+   251→  </div>
+   252→
+   253→  <div class="stat-grid">
+   254→    <div class="stat blue"><b>${st.total}</b><span>मेरे कुल आवेदन</span></div>
+   255→    <div class="stat blue"><b>${st.approval_pending}</b><span>स्वीकृति हेतु लंबित</span></div>
+   256→    <div class="stat amber"><b>${st.pending}</b><span>स्वीकार हुए</span></div>
+   257→    <div class="stat blue"><b>${st.processing}</b><span>प्रक्रिया में</span></div>
+   258→    <div class="stat green"><b>${st.completed}</b><span>पूर्ण हुए</span></div>
+   259→    <div class="stat red"><b>${st.rejected}</b><span>अस्वीकृत</span></div>
+   260→    <div class="stat amber"><b>${st.pay_udhar}</b><span>फीस उधार (बाकी)</span></div>
+   261→    <div class="stat green"><b>${st.pay_nakad}</b><span>फीस नकद (जमा)</span></div>
+   262→  </div>
+   263→
+   264→  <form method="GET" action="/agent" class="filters">
+   265→    <select name="service">${svcOptions}</select>
+   266→    <select name="status">${statusOptions}</select>
+   267→    <select name="pay">${payOptions}</select>
+   268→    <input type="text" name="q" placeholder="नाम / मोबाइल / रसीद नंबर खोजें" value="${esc(filters.q || '')}">
+   269→    <button class="btn sm" type="submit">खोजें</button>
+   270→    <a class="btn sm out" href="/agent">साफ़ करें</a>
+   271→  </form>
+   272→
+   273→  <div class="table-scroll">
+   274→  <table class="tbl">
+   275→    <thead><tr><th>रसीद / तिथि</th><th>सेवा</th><th>आवेदक</th><th>बात करें</th><th>Status</th><th>फीस</th><th>Docs</th><th></th></tr></thead>
+   276→    <tbody>${rows || `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--muted)">अभी आपने कोई आवेदन जमा नहीं किया। Website पर सेवा चुनकर फॉर्म भरें — लॉगिन होने पर आवेदन आपके नाम से जुड़ेगा।</td></tr>`}</tbody>
+   277→  </table>
+   278→  </div>
+   279→</div>`;
+   280→  return shell('एजेंट पैनल', body);
+   281→}
+   282→
+   283→// ---------- shared detail body ----------
+   284→function detailFields(sub) {
+   285→  return Object.entries(sub.fields).map(([k, v]) =>
+   286→    `<div class="docline"><span>${esc(fieldLabel(k))}</span><b>${esc(v || '—')}</b></div>`).join('');
+   287→}
+   288→
+   289→function detailDocs(sub) {
+   290→  return (sub.docs || []).map((d) =>
+   291→    `<a class="doc-link" href="/uploads/${d.filename}" target="_blank">${I.doc} ${esc(d.label)} — देखें (${Math.round(d.size / 1024)} KB)</a>`
+   292→  ).join('') || '<span style="color:var(--muted); font-size:14px;">कोई दस्तावेज़ अपलोड नहीं — WhatsApp पर माँग लें</span>';
+   293→}
+   294→
+   295→function detailHeadStats(sub) {
+   296→  const svc = svcBySlug[sub.serviceSlug];
+   297→  const stColor = sub.status === 'completed' ? 'green' : (sub.status === 'cancelled' || sub.status === 'rejected') ? 'red' : 'amber';
+   298→  return `
+   299→  <div class="stat-grid">
+   300→    <div class="stat blue"><b style="font-size:20px">${esc(sub.receipt)}</b><span>रसीद नंबर</span></div>
+   301→    <div class="stat ${stColor}"><b style="font-size:16px">${STATUS[sub.status] ? STATUS[sub.status].label.split('—')[0] : ''}</b><span>Status</span></div>
+   302→    ${svc ? `<div class="stat green"><b>${esc(svc.fee)}</b><span>सेवा शुल्क</span></div>` : ''}
+   303→    ${sub.agent ? `<div class="stat blue"><b style="font-size:15px">${esc(sub.agent.phone)}</b><span>एजेंट</span></div>` : ''}
+   304→  </div>`;
+   305→}
+   306→
+   307→function applicantNote(sub) {
+   308→  if (sub.fields.applicant_type !== 'नाबालिग (पिता आवेदक)') return '';
+   309→  return `<div class="note" style="margin-bottom:14px;"><b>नाबालिग आवेदन:</b> आवेदक = पिता/अभिभावक (आधार व मोबाइल पिता का), प्रमाण पत्र नाबालिग के नाम पर बनेगा।</div>`;
+   310→}
+   311→
+   312→function custWa(sub) {
+   313→  return `https://wa.me/91${esc(sub.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${sub.fields.name} जी! आपका आवेदन (${sub.receipt}) - ${sub.serviceName} के बारे में:`)}`;
+   314→}
+   315→
+   316→// यह आवेदन किस काम के पोर्टल से होगा (mgopan / edistrict / cmkamal)
+   317→function portalBox(sub) {
+   318→  const svc = svcBySlug[sub.serviceSlug];
+   319→  if (!svc || !svc.portal) return '';
+   320→  const p = svc.portal;
+   321→  return `
+   322→  <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:14px; padding:14px 16px; margin-top:14px;">
+   323→    <h2 style="color:#1d4ed8 !important; margin-bottom:6px;">यह काम किस पोर्टल से होगा (Work Portal)</h2>
+   324→    <div style="font-size:14px; line-height:1.6;">
+   325→      <b>${esc(p.name)}</b> — <a class="doc-link" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.url)}</a>
+   326→      <div style="margin-top:6px; color:#334155;">${esc(p.note)}</div>
+   327→      <small style="color:var(--muted); display:block; margin-top:6px;">ग्राहक की ऊपर दी गई जानकारी और बाईं ओर के दस्तावेज़ इसी पोर्टल के फॉर्म में भरने के लिए हैं।</small>
+   328→    </div>
+   329→  </div>`;
+   330→}
+   331→
+   332→// ---------- SUPER ADMIN detail ----------
+   333→function adminDetailPage(sub) {
+   334→  const isApproval = sub.status === 'approval_pending';
+   335→
+   336→  const approveBox = isApproval ? `
+   337→    <div class="approve-box">
+   338→      <h2 style="margin-bottom:8px;">एजेंट का आवेदन — स्वीकृति दें?</h2>
+   339→      <p style="font-size:13.5px; color:#166534; margin-bottom:12px;">दस्तावेज़ और जानकारी जाँच लें। Approve करने पर आवेदन "स्वीकार हुआ (Pending)" में चला जाएगा और प्रक्रिया शुरू होगी।</p>
+   340→      <form method="POST" action="/admin/approve/${sub.id}">
+   341→        <button class="btn" style="background:var(--green)" type="submit">✓ स्वीकृत करें (Approve)</button>
+   342→      </form>
+   343→      <div class="reject-row">
+   344→        <form method="POST" action="/admin/reject/${sub.id}" style="display:flex; gap:8px; flex-wrap:wrap; width:100%;">
+   345→          <input type="text" name="reason" placeholder="अस्वीकृति का कारण (एजेंट को दिखेगा) — जैसे: आधार की फोटो साफ नहीं है">
+   346→          <button class="btn danger sm" type="submit">✗ अस्वीकृत करें (Reject)</button>
+   347→        </form>
+   348→      </div>
+   349→    </div>` : '';
+   350→
+   351→  const statusBtns = isApproval ? '' : ['pending', 'processing', 'completed', 'rejected', 'cancelled'].map((st) =>
+   352→    `<form method="POST" action="/admin/status/${sub.id}" style="display:inline;">
+   353→       <input type="hidden" name="status" value="${st}">
+   354→       <input type="hidden" name="back" value="detail">
+   355→       <button class="btn sm ${st === 'completed' ? '' : (st === 'cancelled' || st === 'rejected') ? 'danger' : 'out'}" type="submit">${STATUS[st].label}</button>
+   356→     </form>`).join(' ');
+   357→
+   358→  const body = `
+   359→<div class="adm-wrap">
+   360→  <div class="admin-head">
+   361→    <div>
+   362→      <h1>${esc(sub.serviceName)}</h1>
+   363→      <small style="color:var(--muted)">जमा: ${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })} · अंतिम बदलाव: ${new Date(sub.updatedAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}${sub.approvedAt ? ` · Approved: ${new Date(sub.approvedAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
+   364→    </div>
+   365→    <div class="acts">
+   366→      <a class="btn sm out" href="/receipt/${encodeURIComponent(sub.receipt)}" target="_blank">${I.print} रसीद प्रिंट</a>
+   367→      <a class="btn sm out" href="/admin">← वापस सूची</a>
+   368→    </div>
+   369→  </div>
+   370→
+   371→  ${detailHeadStats(sub)}
+   372→  ${applicantNote(sub)}
+   373→  ${portalBox(sub)}
+   374→
+   375→  <div class="cols">
+   376→    <div class="panel">
+   377→      <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
+   378→      ${detailDocs(sub)}
+   379→      ${approveBox}
+   380→      ${payBox(sub, '/admin/pay/' + sub.id)}
+   381→      <div style="border-top:1.5px solid var(--line); margin-top:16px; padding-top:14px;">
+   382→        <h2 style="margin-bottom:10px;">Status बदलें</h2>
+   383→        ${statusBtns || '<small style="color:var(--muted)">पहले Approve/Reject करें</small>'}
+   384→        <form method="POST" action="/admin/delete/${sub.id}" style="margin-top:16px;" onsubmit="return confirm('यह आवेदन और सभी दस्तावेज़ हमेशा के लिए हट जाएँगे। हटाएँ?');">
+   385→          <button class="btn sm danger" type="submit">आवेदन हटाएँ (Delete)</button>
+   386→        </form>
+   387→      </div>
+   388→    </div>
+   389→
+   390→    <div class="panel">
+   391→      <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
+   392→      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
+   393→      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+   394→      ${detailFields(sub)}
+   395→      ${sub.rejectedReason ? `<div class="err" style="margin-top:14px;">अस्वीकृति का कारण: ${esc(sub.rejectedReason)}</div>` : ''}
+   396→    </div>
+   397→  </div>
+   398→</div>`;
+   399→  return shell('आवेदन ' + sub.receipt, body);
+   400→}
+   401→
+   402→// ---------- AGENT detail (sirf apna aavedan) ----------
+   403→function agentDetailPage(sub) {
+   404→  const body = `
+   405→<div class="adm-wrap">
+   406→  <div class="admin-head">
+   407→    <div>
+   408→      <h1>${esc(sub.serviceName)}</h1>
+   409→      <small style="color:var(--muted)">जमा: ${new Date(sub.createdAt).toLocaleString('hi-IN', { dateStyle: 'medium', timeStyle: 'short' })} · एजेंट: ${esc(sub.agent ? sub.agent.phone : '')}</small>
+   410→    </div>
+   411→    <div class="acts">
+   412→      <a class="btn sm out" href="/receipt/${encodeURIComponent(sub.receipt)}" target="_blank">${I.print} रसीद प्रिंट</a>
+   413→      <a class="btn sm orange" href="https://wa.me/${esc(config.WHATSAPP)}?text=${encodeURIComponent(`स्वीकृति हेतु आवेदन — ${sub.receipt} | ${sub.serviceName} | ${sub.fields.name}`)}" target="_blank">${I.chat} एडमिन को WhatsApp करें</a>
+   414→      <a class="btn sm out" href="/agent">← वापस सूची</a>
+   415→    </div>
+   416→  </div>
+   417→
+   418→  ${detailHeadStats(sub)}
+   419→  ${sub.status === 'rejected' ? `<div class="err"><b>एडमिन ने अस्वीकृत किया।</b>${sub.rejectedReason ? `<br>कारण: ${esc(sub.rejectedReason)}` : ''}<br>सुधार करके दोबारा फॉर्म भरें।</div>` : ''}
+   420→  ${sub.status === 'approval_pending' ? `<div class="note" style="margin-bottom:14px;">एडमिन की स्वीकृति का इंतज़ार है — Approve होने पर Status "स्वीकार हुआ" हो जाएगा। जल्दी हो तो एडमिन (${esc(config.PHONE_DISPLAY)}) को WhatsApp करें।</div>` : ''}
+   421→  ${applicantNote(sub)}
+   422→  ${portalBox(sub)}
+   423→
+   424→  <div class="cols">
+   425→    <div class="panel">
+   426→      <h2>${I.doc} दस्तावेज़ — देखने के लिए क्लिक करें</h2>
+   427→      ${detailDocs(sub)}
+   428→      ${payBox(sub, '/agent/pay/' + sub.id)}
+   429→    </div>
+   430→    <div class="panel">
+   431→      <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
+   432→      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
+   433→      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+   434→      ${detailFields(sub)}
+   435→    </div>
+   436→  </div>
+   437→</div>`;
+   438→  return shell('आवेदन ' + sub.receipt, body);
+   439→}
+   440→
+   441→// ---------- सेटिंग्स: hero बैनर स्लाइड + UPI ----------
+   442→function settingsPage(settings) {
+   443→  const slides = (settings && Array.isArray(settings.heroSlides)) ? settings.heroSlides : [];
+   444→  const upi = (settings && settings.upiId) || config.DEFAULT_UPI;
+   445→  const rowStyle = 'border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px;';
+   446→  let rows = '';
+   447→  for (let i = 0; i < 6; i++) {
+   448→    const sl = slides[i] || { badge: '', title: '', sub: '', cta: '', ctaLabel: '' };
+   449→    const hide = i >= Math.max(slides.length, 1) ? 'display:none; ' : '';
+   450→    rows += `
+   451→    <div class="slide-row" style="${hide}${rowStyle}">
+   452→      <div class="form-grid">
+   453→        <div class="fg"><label>Badge (ऊपर छोटा लेबल)</label><input name="slideBadge${i}" value="${esc(sl.badge || '')}" placeholder="जैसे: सरकारी योजना"></div>
+   454→        <div class="fg"><label>योजना / सेवा का नाम (बड़ा टेक्स्ट)</label><input name="slideTitle${i}" value="${esc(sl.title || '')}" placeholder="जैसे: मुख्यमंत्री कमल योजना"></div>
+   455→        <div class="fg full"><label>छोटी जानकारी (1 लाइन)</label><input name="slideSub${i}" value="${esc(sl.sub || '')}" placeholder="जैसे: हर महीने ₹1000 सीधे महिलाओं के खाते में"></div>
+   456→        <div class="fg"><label>बटन का लिंक</label><input name="slideCta${i}" value="${esc(sl.cta || '')}" placeholder="/seva/kamal-yojana"></div>
+   457→        <div class="fg"><label>बटन का टेक्स्ट</label><input name="slideLabel${i}" value="${esc(sl.ctaLabel || '')}" placeholder="अभी आवेदन करें"></div>
+   458→      </div>
+   459→    </div>`;
+   460→  }
+   461→  const body = `
+   462→<div class="adm-wrap">
+   463→  <div class="admin-head">
+   464→    <div>
+   465→      <h1>सेटिंग्स — Hero बैनर + UPI</h1>
+   466→      <small style="color:var(--muted)">होमपेज पर घूमने वाली योजना स्लाइड और online पेमेंट की UPI ID यहाँ से बदलें। सेव करते ही website पर दिखने लगेगा।</small>
+   467→    </div>
+   468→    <div class="acts">
+   469→      <a class="btn sm out" href="/admin">← Dashboard</a>
+   470→      <a class="btn sm danger" href="/logout">Logout</a>
+   471→    </div>
+   472→  </div>
+   473→
+   474→  <form method="POST" action="/admin/settings">
+   475→    <div class="panel" style="margin-bottom:18px;">
+   476→      <h2>${I.rupee} UPI ID (Online पेमेंट के लिए)</h2>
+   477→      <div class="fg" style="max-width:420px;">
+   478→        <label>UPI ID</label>
+   479→        <input name="upiId" value="${esc(upi)}" placeholder="जैसे: shop@upi">
+   480→        <small>Website से (बिना agent login) आवेदन करने वाले customer इसी UPI पर भुगतान करके स्क्रीनशॉट अपलोड करेंगे — स्क्रीनशॉट के बिना आवेदन जमा नहीं होगा।</small>
+   481→      </div>
+   482→    </div>
+   483→
+   484→    <div class="panel" style="margin-bottom:18px;">
+   485→      <h2>${I.doc} Hero बैनर फोटो</h2>
+   486→      <p style="font-size:13.5px; color:var(--muted); margin-bottom:12px;">चाहें तो होमपेज की पहली स्लाइड पर अपनी दुकान/पोस्टर की फोटो लगाएँ (JPG/PNG/WebP, 3 MB तक)। उसके बाद योजना स्लाइडें घूमती रहेंगी। फोटो न हो तो भी website पूरी तरह चलती है।</p>
+   487→      ${settings.heroBanner ? `<img src="/hero-banner?ts=${Date.now()}" alt="current banner" style="max-width:100%; max-height:220px; border-radius:12px; border:1px solid var(--line); margin-bottom:12px; display:block;">` : ''}
+   488→      <form method="POST" action="/admin/banner" enctype="multipart/form-data" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+   489→        <input type="file" name="banner" accept="image/*" required style="font-size:13px;">
+   490→        <button class="btn sm" type="submit">${settings.heroBanner ? 'बैनर बदलें' : 'बैनर अपलोड करें'}</button>
+   491→      </form>
+   492→      ${settings.heroBanner ? `<form method="POST" action="/admin/banner/remove" style="margin-top:10px;"><button class="btn sm danger" type="submit">बैनर हटाएँ</button></form>` : ''}
+   493→    </div>
+   494→
+   495→    <div class="panel" style="margin-bottom:18px;">
+   496→      <h2>${I.doc} Hero बैनर स्लाइड (योजनाएँ)</h2>
+   497→      <p style="font-size:13.5px; color:var(--muted); margin-bottom:14px;">होमपेज पर हर 4.5 सेकंड में स्लाइड बदलेगी। नाम खाली छोड़ देने पर वह स्लाइड हट जाएगी। 3–6 स्लाइड रखें।</p>
+   498→      ${rows}
+   499→      <button type="button" class="btn sm out" onclick="(function(){var rs=document.querySelectorAll('.slide-row');for(var k=0;k<rs.length;k++){if(rs[k].style.display.indexOf('none')>-1){rs[k].style.display='';break;}}})();">+ नई स्लाइड जोड़ें</button>
+   500→    </div>
+   501→
+   502→    <button class="btn" type="submit" style="padding:13px 30px; font-size:16px;">सेटिंग्स सेव करें</button>
+   503→  </form>
+   504→</div>`;
+   505→  return shell('सेटिंग्स', body);
+   506→}
+   507→
+   508→function baseCss() {
+   509→  return require('./views').css + `
+   510→/* agent panel: form grid */
+   511→.svc-box{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; margin-bottom:18px;}
+   512→.svc-box-h{font-size:15px; font-weight:800; color:var(--blue); margin-bottom:12px;}
+   513→.svc-mini-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px;}
+   514→.svc-mini{display:flex; align-items:center; gap:10px; background:#f8fafc; border:1px solid var(--line); border-radius:12px; padding:10px 12px; transition:.15s;}
+   515→.svc-mini:hover{border-color:#93c5fd; background:#eff6ff; transform:translateY(-2px);}
+   516→.mini-ic{width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0;}
+   517→.mini-ic svg{width:17px; height:17px;}
+   518→.mini-body{flex:1; min-width:0;}
+   519→.mini-body b{display:block; font-size:13.5px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+   520→.mini-body small{color:var(--green); font-weight:600; font-size:11.5px;}
+   521→.mini-go{font-size:11.5px; font-weight:700; color:var(--blue2); white-space:nowrap;}
+   522→`;
+   523→}
+   524→
+   525→module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage };
+   526→
