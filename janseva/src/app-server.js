@@ -292,29 +292,15 @@ async function applyHandler(req, res, svc) {
     if (f.required && !fields[f.name]) problems.push(f.label + ' ज़रूरी है');
   });
 
-  // ज़रूरी दस्तावेज़: non-optional upload slots me se कम से कम एक फाइल होनी चाहिए
-  // (ग्रामीण/शहरी area ke hisaab se; वैकल्पिक slots check nahi hote)
-  // — pehle agents bina document ke aavedan jama kar pa rahe the (0 फाइल)
-  const areaVal = String(fields.area || '').startsWith('शहरी') ? 'urban' : 'rural';
-  const reqDocLabels = [];
-  let reqDocHit = false;
-  (svc.docUploads || []).forEach((d, i) => {
-    const o = typeof d === 'string' ? { label: d } : d;
-    if (o.optional) return;
-    if (o.area && o.area !== areaVal) return;
-    reqDocLabels.push(o.label);
-    if (req.files && req.files['doc' + i] && req.files['doc' + i].length) reqDocHit = true;
-  });
-  if (reqDocLabels.length && !reqDocHit && !((req.files && req.files.docExtra) || []).length) {
-    problems.push('ज़रूरी दस्तावेज़ की फोटो/PDF अपलोड करें (' + reqDocLabels[0] + ' वगैरह) — बिना दस्तावेज़ आवेदन जमा नहीं होगा।');
-  }
+  // DASTAVEZ AB OPTIONAL HAIN — bina document upload ke bhi form submit hoga.
+  // (admin ki demand: log upload nahi kar pate the, form hi jama nahi hota tha —
+  //  ab form to jama hoga, dastavez baad me WhatsApp par mang lenge)
 
-  // UPI PAYMENT: केवल बाहर से (बिना agent/admin login) — स्क्रीनशॉट ज़रूरी
-  const isAgent = Boolean(session);
+  // PAYMENT SCREENSHOT BHI OPTIONAL — bina pay-shot bhi submit hoga.
+  // pay-shot aaya -> नकद (online-upi); nahi aaya -> उधार (फीस बाद में — admin
+  // panel me नकद/उधार mark kar sakta hai). Koi validation rok nahi sakta.
   const payFiles = (req.files && req.files.docPay) || [];
-  if (!isAgent && payFiles.length === 0) {
-    problems.push('पेमेंट का स्क्रीनशॉट ज़रूरी है — पहले UPI से भुगतान करें (स्क्रीनशॉट अपलोड किए बिना आवेदन जमा नहीं होगा)।');
-  }
+  const isAgent = Boolean(session);
   // सर्वर-side कुल आकार guard (browser compression na chale to bhi saaf error mile)
   const totalBytes = Object.values(req.files || {}).reduce((n, arr) => n + arr.reduce((m, f) => m + f.size, 0), 0);
   if (totalBytes > 4.3 * 1024 * 1024) {

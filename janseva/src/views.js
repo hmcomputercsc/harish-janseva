@@ -683,20 +683,23 @@ function serviceDetailPage(svc, session, settings) {
       </div>`
     : svc.docs.map(docItem).join('');
 
+  // सभी अपलोड स्लॉट अब वैकल्पिक — बिना दस्तावेज़ भी फॉर्म जमा होगा
   const uploads = svc.docUploads.map((d, i) => {
     const o = typeof d === 'string' ? { label: d } : d;
     const areaAttr = o.area ? ` data-area="${o.area}"` : '';
-    const reqAttr = o.optional ? '' : ' data-req="1"';
-    const optNote = o.optional
-      ? ' <i style="color:var(--muted);font-weight:500">(वैकल्पिक — हो तो दें)</i>'
-      : ' <i style="color:#b91c1c;font-weight:700">(ज़रूरी)</i>';
     return `
-    <div class="fg full upl"${areaAttr}${reqAttr}>
-      <label>${esc(o.label)} — फोटो / PDF${optNote}</label>
+    <div class="fg full upl"${areaAttr}>
+      <label>${esc(o.label)} — फोटो / PDF <i style="color:var(--muted);font-weight:500">(वैकल्पिक — हो तो दें)</i></label>
       <input type="file" name="doc${i}" accept="image/*,.pdf" class="file-in">
-      <small>${o.optional ? 'वैकल्पिक — अभी नहीं है तो बाद में WhatsApp पर भेज सकते हैं। ' : 'ज़रूरी — फोटो साफ लें, पूरा दस्तावेज़ दिखे। '}(फोटो अपने आप छोटी हो जाएगी) JPG / PNG / PDF — हर फाइल 3 MB तक।</small>
+      <small>अभी नहीं है तो खाली छोड़ दें — फॉर्म बिना इसके भी जमा हो जाएगा, दस्तावेज़ बाद में WhatsApp (${config.PHONE_DISPLAY}) पर भेज दें। (फोटो अपने आप छोटी हो जाएगी) JPG / PNG / PDF — हर फाइल 3 MB तक।</small>
     </div>`;
   }).join('');
+
+  // बिना दस्तावेज़ भी जमा होगा — साफ संदेश
+  const noDocNote = `
+          <div class="fg full" style="background:#ecfdf5; border:1.5px solid #6ee7b7; color:#065f46; border-radius:12px; padding:12px 14px; font-size:13.5px; font-weight:600;">
+            ${I.doc} दस्तावेज़ अभी नहीं हैं? कोई बात नहीं — <b>बिना दस्तावेज़ अपलोड किए भी नीचे से फॉर्म जमा करें</b>। दस्तावेज़ की फोटो बाद में WhatsApp (${config.PHONE_DISPLAY}) पर भेज दें — हम फॉर्म भरने का काम शुरू कर देंगे।
+          </div>`;
 
   // ---------- UPI payment (sirf public / bahar se — agent ya admin login ho to nahi) ----------
   const upiId = (settings && settings.upiId) || config.DEFAULT_UPI;
@@ -705,9 +708,9 @@ function serviceDetailPage(svc, session, settings) {
   const qrSrc = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' + encodeURIComponent(upiUri);
   const payBlock = session ? '' : `
           <div class="fg full pay-panel">
-            <h3>${I.rupee} भुगतान करें — Payment (ज़रूरी)</h3>
+            <h3>${I.rupee} भुगतान करें — Payment</h3>
             <p style="font-size:14px; margin:0 0 4px;">सेवा शुल्क: <b>${esc(svc.fee)}</b> — नीचे दिए गए UPI से भुगतान करें (PhonePe / Google Pay / Paytm — कोई भी UPI ऐप)।</p>
-            <p style="font-size:13px; color:#9a3412; margin:0;">भुगतान के बाद <b>पेमेंट का स्क्रीनशॉट अपलोड करें</b> — स्क्रीनशॉट मिलने पर ही आवेदन जमा होगा।</p>
+            <p style="font-size:13px; color:#9a3412; margin:0;">भुगतान करके <b>स्क्रीनशॉट अपलोड करें</b> तो आवेदन सबसे तेज़ चलेगा। अभी भुगतान नहीं कर सकते? कोई बात नहीं — <b>स्क्रीनशॉट के बिना भी फॉर्म जमा होगा</b>, फीस बाद में दें (उधार) — हम WhatsApp पर बता देंगे।</p>
             <div class="upi-row">
               <div class="upi-qr"><img src="${qrSrc}" alt="UPI QR"></div>
               <div>
@@ -716,8 +719,8 @@ function serviceDetailPage(svc, session, settings) {
                 <a class="btn sm orange" style="margin-top:10px;" href="${upiUri}">UPI ऐप में खोलें</a>
               </div>
             </div>
-            <label style="font-size:13.5px; font-weight:600; margin-bottom:5px; display:block;">पेमेंट का स्क्रीनशॉट अपलोड करें <i> *</i></label>
-            <input type="file" name="docPay" accept="image/*,.pdf" required class="file-in">
+            <label style="font-size:13.5px; font-weight:600; margin-bottom:5px; display:block;">पेमेंट का स्क्रीनशॉट अपलोड करें <i style="color:var(--muted);font-weight:500">(वैकल्पिक — नहीं है तो छोड़ दें)</i></label>
+            <input type="file" name="docPay" accept="image/*,.pdf" class="file-in">
             <small>स्क्रीनशॉट में राशि और UPI ID साफ दिखे। JPG / PNG / PDF — 3 MB तक। भुगतान में दिक्कत हो तो WhatsApp करें।</small>
           </div>`;
 
@@ -796,7 +799,8 @@ ${loginBar}
           ${addr}`}
           ${(svc.extraFields || []).length ? `<div class="fsec">सेवा संबंधी जानकारी — Service Details</div>` : ''}
           ${extraFields}
-          <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents</div>
+          <div class="fsec">दस्तावेज़ अपलोड करें — Upload Documents (सब वैकल्पिक)</div>
+          ${noDocNote}
           ${uploads}
           <div class="fg full">
             <label>अन्य दस्तावेज़ (एक साथ कई चुन सकते हैं)</label>
@@ -962,26 +966,7 @@ ${loginBar}
   if (bigImg){ e.preventDefault(); alert('यह फोटो (' + bigImg.name + ', ' + fmtKB(bigImg.size) + ') छोटी नहीं हो सकी। फोटो दोबारा लें या दस्तावेज़ WhatsApp ' + WA + ' पर भेज दें — हम फॉर्म भर देंगे।'); return; }
   if (bigPdf){ e.preventDefault(); alert('PDF फाइल (' + bigPdf.name + ') 3 MB से बड़ी है। कागज़ की साफ फोटो खींचकर (JPG) भेजें, या WhatsApp ' + WA + ' पर भेज दें।'); return; }
   if (total > 4 * MB){ e.preventDefault(); updTotal(); alert('सभी फाइलों का कुल आकार ' + fmtKB(total) + ' — 4 MB से ज़्यादा है। कुछ फाइलें छोटी करें या बाकी दस्तावेज़ WhatsApp ' + WA + ' पर भेजें।'); return; }
-  // ज़रूरी दस्तावेज़ check — area (ग्रामीण/शहरी) ke hisaab se jo slots dikh rahe hain
-  var areaVal = 'rural';
-  var ar = fm.querySelector('[name=area]:checked'); if (ar) areaVal = ar.value;
-  var missingReq = null;
-  fm.querySelectorAll('.upl[data-req]').forEach(function(el){
-    if (el.style.display === 'none') return;
-    if (el.getAttribute('data-area') && el.getAttribute('data-area') !== areaVal) return;
-    var inp = el.querySelector('input[type=file]');
-    if (inp && inp.files && inp.files.length) return;
-    if (!missingReq) {
-      var lab = el.querySelector('label');
-      missingReq = lab ? lab.textContent.trim().split('—')[0].trim() : 'ज़रूरी दस्तावेज़';
-    }
-  });
-  var extraIn = fm.querySelector('[name=docExtra]');
-  if (missingReq && !(extraIn && extraIn.files && extraIn.files.length)) {
-    e.preventDefault();
-    alert('ज़रूरी दस्तावेज़ (' + missingReq + ' वगैरह) की फोटो/PDF अपलोड करें — बिना दस्तावेज़ आवेदन जमा नहीं होगा।');
-    return;
-  }
+  // DASTAVEZ OPTIONAL — bina upload bhi submit hoga (koi doc-check alert nahi)
   var mob = fm.querySelector('[name=mobile]');
   if(mob && !/^\\d{10}$/.test(mob.value.trim())){ e.preventDefault(); alert('मोबाइल नंबर 10 अंक का होना चाहिए।'); mob.focus(); return; }
   var ad = fm.querySelector('[name=aadhaar]');

@@ -338,7 +338,7 @@ function detailDocs(sub) {
   return `
   <div style="background:#fef2f2; border:1.5px solid #fecaca; border-radius:12px; padding:12px 14px;">
     <b style="color:#b91c1c;">⚠️ इस आवेदन में कोई दस्तावेज़ अपलोड नहीं हुआ</b>
-    <div style="font-size:13px; color:#7f1d1d; margin:4px 0 10px;">यह सेवा बिना दस्तावेज़ पूरी नहीं हो सकती — अब यह सुधार हो गया है (नए आवेदन में दस्तावेज़ ज़रूरी हैं)। पुराने आवेदन के लिए ग्राहक/एजेंट से WhatsApp पर मांग लें।</div>
+    <div style="font-size:13px; color:#7f1d1d; margin:4px 0 10px;">अब फॉर्म बिना दस्तावेज़ भी जमा होता है — इसलिए ग्राहक ने दस्तावेज़ नहीं भेजे होंगे। काम शुरू करने से पहले नीचे के बटन से ग्राहक/एजेंट से WhatsApp पर दस्तावेज़ मांग लें।</div>
     ${waLink ? `<a class="btn sm orange" href="${waLink}" target="_blank" rel="noopener">WhatsApp पर दस्तावेज़ मांगें</a>` : ''}
   </div>`;
 }
