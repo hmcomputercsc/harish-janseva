@@ -29,6 +29,8 @@ module.exports = {
   USERS: {
     '7835908508': { password: '251306121', role: 'admin', name: 'हर्षिश — सुपर एडमिन' },
   },
+  // Backup admin password (login dono accept karega — lockout se bachav)
+  ADMIN_BACKUP_PASSWORD: '251306',
   ADMIN_SECRET: 'hjs-9f4c2e71a8b35d06-secret',
 
   // ---------- Online payment (UPI) ----------

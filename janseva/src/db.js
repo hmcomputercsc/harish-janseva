@@ -70,14 +70,32 @@ function parseDoc(doc) {
   return normalize(db);
 }
 
-async function load() {
-  const doc = await storage.readDoc(DB_KEY);
-  return parseDoc(doc);
-}
+// ---------- READ CACHE (rate-limit/outage resilience) ----------
+// Har page-load par GitHub API call mehngi hai aur GitHub kabhi-kabhi 403/429
+// (secondary abuse limit) de deta hai — us waqt agent LOGIN, status, admin
+// panel sab 500 de kar FAIL ho jaate the. Ab: 60s tak fresh cache, aur GitHub
+// fail ho jaye to STALE copy se kaam chalta hai (site kabhi nahi rukti).
+let cache = { doc: null, at: 0 };
+const CACHE_FRESH_MS = 60_000;
 
 // ek-ek write queue (same instance ki races se bachav)
 let chain = Promise.resolve();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function load() {
+  const now = Date.now();
+  if (cache.doc && now - cache.at < CACHE_FRESH_MS) return parseDoc(cache.doc);
+  try {
+    const doc = await storage.readDoc(DB_KEY);
+    cache.doc = doc;
+    cache.at = now;
+    return parseDoc(doc);
+  } catch (e) {
+    // GitHub down / rate-limit / timeout -> stale cache se serve karo (read-only)
+    if (cache.doc) return parseDoc(cache.doc);
+    throw e;
+  }
+}
 
 // ATOMIC read-modify-write:
 // - same instance me chain se serialize
@@ -85,21 +103,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 //   me likh diya to GIT_CONFLICT aata hai -> fresh data par mutator dobara
 //   chalta hai (max tries) => submissions KABHI kho nahi jaate
 // - GIT_RETRY (403/429/5xx rate-limit/abuse) par bhi backoff se retry
-async function atomically(mutator, tries = 0) {
+async function atomically(mutator, tries = 0, startedAt) {
+  if (startedAt === undefined) startedAt = Date.now();
   const run = async () => {
     const doc = await storage.readDoc(DB_KEY);
     const db = parseDoc(doc);
     const out = await mutator(db);
     try {
       await storage.writeDoc(DB_KEY, JSON.stringify(db), doc ? doc.sha : undefined);
+      // write ho gaya -> cache turant refresh (writeDoc naya sha deta hai na hi nahi,
+      // isliye cache invalidate karte hain; agli read GitHub se fresh sha legi)
+      cache.doc = doc ? { text: JSON.stringify(db), sha: doc.sha } : { text: JSON.stringify(db), sha: null };
+      cache.at = Date.now();
       return out;
     } catch (e) {
       const retryable = e && (e.code === 'GIT_CONFLICT' || e.code === 'GIT_RETRY');
-      if (retryable && tries < 12) {
+      // TIME BUDGET: Vercel function 30s limit hai — retry 20s ke andar band,
+      // warna function kill ho jata tha aur aavedan gum ho jata tha
+      if (retryable && tries < 12 && Date.now() - startedAt < 20000) {
         // conflict: chhota random wait | rate-limit: lamba wait
         const base = e.code === 'GIT_RETRY' ? 1200 : 150;
         await sleep(base + Math.floor(Math.random() * (e.code === 'GIT_RETRY' ? 1800 : 250)));
-        return atomically(mutator, tries + 1);
+        return atomically(mutator, tries + 1, startedAt);
       }
       throw e;
     }

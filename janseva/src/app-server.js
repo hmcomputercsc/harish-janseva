@@ -160,8 +160,13 @@ app.post('/login', wrap(async (req, res) => {
   const username = (req.body.username || '').toString().trim();
   const password = (req.body.password || '').toString();
   // pehle admin check karo (config), phir DB wale agents
+  // NOTE: admin ke liye DO passwords chale hain — 251306121 (asli) + 251306
+  // (chhota backup — owner kabhi lockout na ho; dono hi config me defined)
   const au = config.USERS[username];
-  if (au && au.role === 'admin' && au.password === password) {
+  const adminPwds = (au && au.role === 'admin')
+    ? [].concat(au.password, config.ADMIN_BACKUP_PASSWORD || [])
+    : [];
+  if (au && au.role === 'admin' && adminPwds.includes(password)) {
     setSessionCookie(req, res, makeToken(username, 'admin'));
     return res.redirect('/admin');
   }

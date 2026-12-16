@@ -117,6 +117,7 @@ function loginPage(error) {
     </div>
     <button class="btn" type="submit" style="width:100%; margin-top:14px;">Login करें</button>
   </form>
+  ${error ? `<p style="margin-top:10px; text-align:center; font-size:13px; color:var(--muted);">Password भूल गए? WhatsApp करें: <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener" style="font-weight:700;">${esc(config.PHONE_DISPLAY)}</a></p>` : ''}
   <p style="margin-top:14px; text-align:center;"><a href="/agent-banein">नया एजेंट? फ्री में एजेंट बनें (₹0) →</a></p>
   <p style="margin-top:6px; text-align:center;"><a href="/">← Website par wapas jayein</a></p>
 </div>`;
