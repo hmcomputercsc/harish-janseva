@@ -309,14 +309,6 @@ async function applyHandler(req, res, svc) {
       '/seva/' + svc.slug
     ));
   }
-  // सर्वर-side कुल आकार guard (browser compression na chale to bhi saaf error mile)
-  const totalBytes = Object.values(req.files || {}).reduce((n, arr) => n + arr.reduce((m, f) => m + f.size, 0), 0);
-  if (totalBytes > 4.3 * 1024 * 1024) {
-    return res.status(400).send(views.errorPage(
-      'सभी फाइलों का कुल आकार ' + Math.round(totalBytes / 1048576) + ' MB — 4 MB से ज़्यादा है। फोटो छोटी करके भेजें, या बाकी दस्तावेज़ WhatsApp (7835908508) पर भेज दें — हम फॉर्म भर देंगे।',
-      '/seva/' + svc.slug
-    ));
-  }
   if (problems.length) {
     return res.status(400).send(views.errorPage('कृपया ये सुधार करें: ' + problems.join('; '), '/seva/' + svc.slug));
   }
