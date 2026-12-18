@@ -333,6 +333,7 @@ function layout(title, bodyHtml, active = '') {
   const nav = [
     ['/', 'होम', 'home'],
     ['/sevayen', 'सेवाएँ', 'services'],
+    ['/voter-list', 'मतदाता सूची', 'voterlist'],
     ['/status', 'स्टेटस चेक', 'status'],
     ['/agent-banein', 'एजेंट बनें', 'agentjoin'],
     ['/#contact', 'संपर्क', 'contact'],
@@ -512,7 +513,7 @@ function homePage(services, settings) {
       <p>${esc(s.short)}</p>
       <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
       ${s.time ? `<div class="time">${I.clock} ${esc(s.time)}</div>` : ''}
-      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+      <a class="btn sm" href="${s.href || '/seva/' + s.slug}">${s.href ? 'अभी खोजें — फ्री' : 'फॉर्म भरें'}</a>
     </div>`).join('');
 
   const body = `
@@ -635,7 +636,7 @@ function servicesPage(services) {
       <p>${esc(s.short)}</p>
       <div class="fee">सेवा शुल्क: ${esc(s.fee)} ${s.feeNote ? `· <small style="color:var(--muted);font-weight:500">${esc(s.feeNote)}</small>` : ''}</div>
       ${s.time ? `<div class="time">${I.clock} ${esc(s.time)}</div>` : ''}
-      <a class="btn sm" href="/seva/${s.slug}">फॉर्म भरें</a>
+      <a class="btn sm" href="${s.href || '/seva/' + s.slug}">${s.href ? 'अभी खोजें — फ्री' : 'फॉर्म भरें'}</a>
     </div>`).join('');
   const body = `
 <section class="hero" style="padding:36px 0 40px;"><div class="wrap">
@@ -656,9 +657,19 @@ function fieldHtml(f) {
         ${f.options.map((o) => `<option>${esc(o)}</option>`).join('')}
       </select></div>`;
   }
+  // confirm checkbox — शर्त स्वीकार (जैसे: आधार में मोबाइल लिंक है) — चुनना ज़रूरी
+  if (f.type === 'confirm') {
+    return `<div class="fg full" style="background:#fff7ed; border:1.5px solid #fed7aa; border-radius:12px; padding:12px 14px;">
+      <label style="display:flex; align-items:flex-start; gap:10px; margin:0; font-weight:600; font-size:14.5px;">
+        <input type="checkbox" name="${f.name}" value="1" ${f.required ? 'required' : ''} style="width:22px; height:22px; margin-top:1px; flex:none;">
+        <span>${esc(f.label)} ${req}</span>
+      </label>
+    </div>`;
+  }
   const len = f.len ? `minlength="${f.len}" maxlength="${f.len}"` : '';
+  const pat = f.pattern ? ` pattern="${f.pattern}"` : '';
   return `<div class="fg"><label>${esc(f.label)}${req}</label>
-    <input type="${f.type}" name="${f.name}" placeholder="${esc(f.ph || '')}" ${f.required ? 'required' : ''} ${len}>
+    <input type="${f.type}" name="${f.name}" placeholder="${esc(f.ph || '')}" ${f.required ? 'required' : ''} ${len}${pat}>
     ${f.len ? `<small>${f.len} अंक</small>` : ''}</div>`;
 }
 
@@ -1272,8 +1283,127 @@ function agentSignupPage({ msg, err, rate }) {
   return layout('एजेंट बनें', body, 'agentjoin');
 }
 
+// ---------- मतदाता सूची खोज (voter list find — गाँव + मकान नंबर = पूरा परिवार) ----------
+function voterSearchPage({ q = {}, sections = [], results = null, matchType = '', searched = false, source = '' }) {
+  const secOptions = sections.map((s) =>
+    `<option value="${esc(s.name)}" ${q.section === s.name ? 'selected' : ''}>${esc(s.name)} (भाग ${esc(s.part)} — ${s.count} मतदाता)</option>`).join('');
+
+  const house = q.house || '';
+  const familyBanner = (results && results.length && house) ? `
+    <div class="ok" style="margin:14px 0;">
+      🏠 मकान नंबर <b>${esc(results[0].h || house)}</b> (${esc(results[0].s)}) — इस मकान में <b>${results.length} मतदाता</b> हैं। ऊपर से पूरा परिवार दिख रहा है।
+      ${matchType === 'prefix' || matchType === 'variants' ? '<br><small>नोट: मकान नंबर के वेरिएंट भी दिखाए गए हैं (जैसे 165 के साथ 165अ, 165-1) — ये अक्सर एक ही परिवार के मकान होते हैं।</small>' : ''}
+    </div>` : '';
+
+  let resultHtml = '';
+  if (searched && results && results.length) {
+    const rows = results.map((r) => `
+      <tr>
+        <td>${esc(String(r.c))}</td>
+        <td><b>${esc(r.n)}</b></td>
+        <td>${esc(r.r)}</td>
+        <td>${esc(r.rn)}</td>
+        <td>${esc(String(r.a == null ? '—' : r.a))}</td>
+        <td>${esc(r.g)}</td>
+        <td style="font-family:monospace;">${esc(r.e)}</td>
+        <td>${esc(r.h || '—')}</td>
+        <td>${esc(r.s)}</td>
+        <td>${esc(String(r.pg))}</td>
+      </tr>`).join('');
+    resultHtml = `
+    <div class="status-card" style="margin-top:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+        <h2 style="font-size:18px; color:var(--blue);">${results.length} मतदाता मिले ${q.name ? `— नाम "${esc(q.name)}" से` : ''}</h2>
+        <button type="button" class="btn sm out" onclick="window.print()">🖨️ प्रिंट / PDF सेव करें</button>
+      </div>
+      ${familyBanner}
+      <div class="table-scroll"><table class="tbl">
+        <thead><tr><th>क्रम</th><th>नाम</th><th>संबंध</th><th>पिता/पति/माता</th><th>आयु</th><th>लिंग</th><th>वोटर ID</th><th>मकान</th><th>अनुभाग</th><th>PDF पृष्ठ</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <p style="font-size:13px; color:var(--muted); margin:10px 0 0;">स्रोत: ${esc(source || 'मतदाता सूची 2027')}। PDF पृष्ठ = मूल मतदाता सूची PDF में यह नाम उस पृष्ठ पर है। PDF कॉपी/प्रिंट चाहिए या वोटर ID बनवानी हो तो नीचे WhatsApp करें।</p>
+    </div>`;
+  } else if (searched) {
+    resultHtml = `
+    <div class="status-card" style="margin-top:16px;">
+      <div class="err" style="margin:0;">
+        कोई मतदाता नहीं मिला। ध्यान रखें:
+        <ul style="margin:8px 0 0 18px; text-align:left;">
+          <li>मकान नंबर सिर्फ <b>नंबर</b> लिखें (जैसे: 145 — "मकान नं" या "145अ" की जगह सिर्फ 145) — सिस्टम 145अ जैसे नंबर भी अपने आप दिखा देगा।</li>
+          <li>गाँव (अनुभाग) सही चुना है — यह ड्रॉपडाउन में भाग नंबर के साथ लिखा है।</li>
+          <li>मकान नंबर पता नहीं? बिना मकान नंबर के नाम + गाँव से भी खोजें।</li>
+          <li>फिर भी न मिले तो WhatsApp (${config.PHONE_DISPLAY}) पर नाम + गाँव भेजें — हम ढूँढ देंगे।</li>
+        </ul>
+      </div>
+    </div>`;
+  }
+
+  const body = `
+<section class="hero" style="padding:36px 0 40px;"><div class="wrap">
+  <h1 style="font-size:30px;">मतदाता सूची खोज — Voter List Find</h1>
+  <p>गाँव (अनुभाग) और मकान नंबर डालें — <b>पूरे परिवार की मतदाता सूची तुरंत निकल आएगी</b>। नाम, लिंग, आयु के फ़िल्टर भी लगा सकते हैं।</p>
+</div></section>
+
+<section><div class="wrap">
+  <div class="status-card">
+    <form method="GET" action="/voter-list">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:12px;">
+        <div class="fg" style="margin:0;">
+          <label>गाँव / अनुभाग (Village / Section) <i> *</i></label>
+          <select name="section" required>
+            <option value="">— अपना गाँव/अनुभाग चुनें —</option>
+            ${secOptions}
+          </select>
+        </div>
+        <div class="fg" style="margin:0;">
+          <label>मकान नंबर (House No.)</label>
+          <input type="text" name="house" placeholder="जैसे: 145 (सिर्फ नंबर लिखें)" value="${esc(house)}">
+        </div>
+        <div class="fg" style="margin:0;">
+          <label>नाम से खोजें (Name Filter)</label>
+          <input type="text" name="name" placeholder="मतदाता का नाम" value="${esc(q.name || '')}">
+        </div>
+        <div class="fg" style="margin:0;">
+          <label>लिंग (Gender Filter)</label>
+          <select name="gender">
+            <option value="">— सभी —</option>
+            <option value="पुरुष" ${q.gender === 'पुरुष' ? 'selected' : ''}>पुरुष</option>
+            <option value="महिला" ${q.gender === 'महिला' ? 'selected' : ''}>महिला</option>
+          </select>
+        </div>
+        <div class="fg" style="margin:0;">
+          <label>आयु (Age) — से / तक</label>
+          <div style="display:flex; gap:8px;">
+            <input type="number" name="ageFrom" min="0" max="120" placeholder="से" value="${esc(q.ageFrom || '')}">
+            <input type="number" name="ageTo" min="0" max="120" placeholder="तक" value="${esc(q.ageTo || '')}">
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn" type="submit">🔍 परिवार की सूची निकालें</button>
+        <a class="btn sm out" href="/voter-list">फ़िल्टर साफ करें</a>
+      </div>
+      <small style="display:block; margin-top:10px; color:var(--muted);">टिप: मकान नंबर सिर्फ अंक में लिखें — 165, 165अ, 165-अ सब अपने आप मिल जाएँगे। मकान नंबर खाली छोड़ें तो पूरे अनुभाग/नाम के हिसाब से खोज चलेगी।</small>
+    </form>
+  </div>
+  ${resultHtml}
+</div></section>
+
+<section style="background:#fff; border-top:1px solid var(--line);"><div class="wrap">
+  <div class="sec-h"><h2>मतदाता सूची से और क्या काम? — More Voter Services</h2></div>
+  <div class="steps">
+    <div class="step"><div class="no">1</div><h3>PDF / प्रिंट कॉपी</h3><p>परिवार की सूची निकालकर "प्रिंट / PDF सेव करें" बटन से कॉपी ले सकते हैं — या WhatsApp (${config.PHONE_DISPLAY}) पर माँग लें।</p></div>
+    <div class="step"><div class="no">2</div><h3>नई वोटर ID (18+)</h3><p>नाम पहली बार वोटर लिस्ट में जुड़वाना है? <a href="/seva/pension-yojana" style="color:var(--blue)">सभी सेवाएँ</a> देखें या WhatsApp करें।</p></div>
+    <div class="step"><div class="no">3</div><h3>शादी के बाद वोटर ID</h3><p>लड़की की शादी के बाद नई वोटर ID या पता बदलवाना — <a href="/seva/voter-vivah" style="color:var(--blue)">विवाह वोटर ID सेवा</a> पर आवेदन करें।</p></div>
+  </div>
+</div></section>`;
+
+  return layout('मतदाता सूची खोज', body, 'voterlist');
+}
+
 module.exports = {
   esc, I, badge, STATUS, css, slideImgUrl,
   homePage, servicesPage, serviceDetailPage, appInstallPage, statusPage, receiptPage, errorPage,
   agentSignupPage,
+  voterSearchPage,
 };

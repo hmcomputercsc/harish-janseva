@@ -12,6 +12,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const config = require('./config');
 const { services, commonFields, addressFields } = require('./services');
+const voters = require('./voters');
 const db = require('./db');
 const storage = require('./storage');
 const views = require('./views');
@@ -221,8 +222,61 @@ app.get('/sevayen', (req, res) => res.send(views.servicesPage(services)));
 app.get('/seva/:slug', wrap(async (req, res) => {
   const svc = services.find((s) => s.slug === req.params.slug);
   if (!svc) return res.status(404).send(views.errorPage('यह सेवा नहीं मिली।', '/sevayen'));
+  // voter-list-find card instant search page par le jata hai (form page nahi hai)
+  if (svc.href) return res.redirect(svc.href);
   res.send(views.serviceDetailPage(svc, await getSession(req), await db.getSettings()));
 }));
+
+// ---------- मतदाता सूची खोज (voter list find) ----------
+// हाऊस नं 29 / 165 अ / 188-अ / 931-1 / 931/1 — sab ek tarah ki key banta hai
+function houseKey(h) {
+  let s = String(h || '').trim().toLowerCase();
+  s = s.replace(/^(हाऊस|एच|house)\s*(नं|नम्बर|न)?\s*[-–]?\s*/, '');
+  s = s.replace(/[\s\-–/.,?]/g, '');
+  return s;
+}
+
+app.get('/voter-list', (req, res) => {
+  const q = {
+    section: (req.query.section || '').toString().trim(),
+    house: (req.query.house || '').toString().trim(),
+    name: (req.query.name || '').toString().trim(),
+    gender: (req.query.gender || '').toString().trim(),
+    ageFrom: (req.query.ageFrom || '').toString().trim(),
+    ageTo: (req.query.ageTo || '').toString().trim(),
+  };
+  const searched = Boolean(q.section || q.house || q.name || q.gender || q.ageFrom || q.ageTo);
+  let results = null;
+  let matchType = '';
+  if (searched) {
+    let list = voters.list.slice();
+    if (q.section) list = list.filter((r) => r.s === q.section);
+    const hkey = q.house ? houseKey(q.house) : '';
+    if (hkey) {
+      const exact = list.filter((r) => r.hk === hkey);
+      // variants: 165 likha to 165अ / 165-1 bhi (pariwar ke hi members hote hain)
+      const variants = hkey.length >= 2 ? list.filter((r) => r.hk && r.hk !== hkey && r.hk.startsWith(hkey)) : [];
+      if (exact.length || variants.length) {
+        list = exact.concat(variants);
+        if (variants.length) matchType = exact.length ? 'variants' : 'prefix';
+      } else {
+        // reverse — user ne 165अ likha, data me 165 ho to bhi mile
+        list = list.filter((r) => r.hk && hkey.startsWith(r.hk));
+        matchType = 'prefix';
+      }
+    }
+    if (q.name) list = list.filter((r) => (r.n || '').includes(q.name) || (r.rn || '').includes(q.name));
+    if (q.gender) list = list.filter((r) => r.g === q.gender);
+    const af = parseInt(q.ageFrom, 10);
+    const at = parseInt(q.ageTo, 10);
+    if (!isNaN(af)) list = list.filter((r) => r.a != null && r.a >= af);
+    if (!isNaN(at)) list = list.filter((r) => r.a != null && r.a <= at);
+    // serial se sort (pariwar ka order)
+    list.sort((a, b) => (a.s === b.s ? (Number(a.c) || 0) - (Number(b.c) || 0) : a.s.localeCompare(b.s)));
+    results = list.slice(0, 300);
+  }
+  res.send(views.voterSearchPage({ q, sections: voters.sections, results, matchType, searched, source: voters.source }));
+});
 
 // app install page (PWA)
 app.get('/app', (req, res) => res.send(views.appInstallPage()));
@@ -294,7 +348,10 @@ async function applyHandler(req, res, svc) {
   if (!/^\d{12}$/.test(fields.aadhaar)) problems.push('आधार नंबर 12 अंक का होना चाहिए');
   if (!svc.noAddress && !/^\d{6}$/.test(fields.pincode)) problems.push('पिन कोड 6 अंक का होना चाहिए');
   (svc.extraFields || []).forEach((f) => {
-    if (f.required && !fields[f.name]) problems.push(f.label + ' ज़रूरी है');
+    if (f.required && !fields[f.name]) problems.push(f.label + (f.type === 'confirm' ? ' — यह चुकना ज़रूरी है' : ' ज़रूरी है'));
+    if (f.pattern && fields[f.name] && !(new RegExp(f.pattern)).test(fields[f.name])) {
+      problems.push(f.label + ' — सही फॉर्मेट में लिखें (' + (f.len ? f.len + ' अंक' : 'सही नंबर') + ')');
+    }
   });
 
   // DASTAVEZ AB OPTIONAL HAIN — bina document upload ke bhi form submit hoga.
