@@ -90,7 +90,9 @@ async function collectDocs(req) {
 function handleMulterErr(err, res, backHref) {
   const msg = err && err.code === 'LIMIT_FILE_SIZE'
     ? 'कोई फाइल 3 MB से बड़ी है। फोटो छोटी करके भेजें या कागज़ की साफ फोटो (JPG) लेकर भेजें — अब भी दिक्कत हो तो WhatsApp (7835908508) पर दस्तावेज़ भेज दें, हम फॉर्म भर देंगे।'
-    : (err && err.message) || 'फाइल अपलोड में समस्या आई — दोबारा कोशिश करें या WhatsApp (7835908508) पर दस्तावेज़ भेजें।';
+    : (err && (err.code === 'LIMIT_UNEXPECTED_FILE' || /Unexpected field/.test(err.message || '')))
+      ? 'फाइल फ़ील्ड नाम गलत है — फॉर्म पर दिए गए अपलोड बॉक्स ही इस्तेमाल करें, या बिना फाइल भेजकर आवेदन जमा करें (दस्तावेज़ WhatsApp पर भी चल जाएँगे)।'
+      : (err && err.message) || 'फाइल अपलोड में समस्या आई — दोबारा कोशिश करें या WhatsApp (7835908508) पर दस्तावेज़ भेजें।';
   return res.status(400).send(views.errorPage(msg, backHref || '/'));
 }
 
@@ -227,7 +229,7 @@ app.get('/seva/:slug', wrap(async (req, res) => {
   res.send(views.serviceDetailPage(svc, await getSession(req), await db.getSettings()));
 }));
 
-// ---------- मतदाता सूची खोज (voter list find) ----------
+// ---------- मतदाता सूची खोज (bilkul simple — sirf मकान नंबर = पूरा परिवार) ----------
 // हाऊस नं 29 / 165 अ / 188-अ / 931-1 / 931/1 — sab ek tarah ki key banta hai
 function houseKey(h) {
   let s = String(h || '').trim().toLowerCase();
@@ -236,46 +238,75 @@ function houseKey(h) {
   return s;
 }
 
+// exact match + isi makan ke variants (165 -> 165अ / 165-1; lekin 12 -> 125 galat match NAHI)
+function houseMatches(key) {
+  const keyS = String(key || '');
+  if (!keyS) return { exact: [], variants: [] };
+  const base = keyS.replace(/[^\d]+$/, '') || keyS; // trailing letters hatao (165अ -> 165)
+  const exact = voters.list.filter((r) => r.hk === keyS);
+  const variants = voters.list.filter((r) => {
+    if (r.hk === keyS) return false;
+    if (base !== keyS && r.hk === base) return true; // user ne 165अ likha, data me 165
+    const h = String(r.h || '');
+    const k = String(r.hk || '');
+    const nextNonDigit = (s, pre) => { const ch = (s.slice(pre.length).charAt(0) || ''); return ch !== '' && !/\d/.test(ch); };
+    if (h && h.startsWith(keyS) && nextNonDigit(h, keyS)) return true; // 165अ, 165-1
+    if (k && k.startsWith(keyS) && nextNonDigit(k, keyS)) return true; // normalized hk 165अ
+    return false;
+  });
+  return { exact, variants };
+}
+
+function voterRows(house) {
+  const { exact, variants } = houseMatches(houseKey(house));
+  const rows = exact.concat(variants);
+  rows.sort((a, b) => (Number(a.p) || 0) - (Number(b.p) || 0)
+    || (a.s === b.s ? (Number(a.c) || 0) - (Number(b.c) || 0) : a.s.localeCompare(b.s)));
+  return rows.slice(0, 300);
+}
+
 app.get('/voter-list', (req, res) => {
-  const q = {
-    section: (req.query.section || '').toString().trim(),
-    house: (req.query.house || '').toString().trim(),
-    name: (req.query.name || '').toString().trim(),
-    gender: (req.query.gender || '').toString().trim(),
-    ageFrom: (req.query.ageFrom || '').toString().trim(),
-    ageTo: (req.query.ageTo || '').toString().trim(),
-  };
-  const searched = Boolean(q.section || q.house || q.name || q.gender || q.ageFrom || q.ageTo);
+  const q = { house: (req.query.house || '').toString().trim() };
+  const searched = Boolean(q.house);
   let results = null;
   let matchType = '';
   if (searched) {
-    let list = voters.list.slice();
-    if (q.section) list = list.filter((r) => r.s === q.section);
-    const hkey = q.house ? houseKey(q.house) : '';
-    if (hkey) {
-      const exact = list.filter((r) => r.hk === hkey);
-      // variants: 165 likha to 165अ / 165-1 bhi (pariwar ke hi members hote hain)
-      const variants = hkey.length >= 2 ? list.filter((r) => r.hk && r.hk !== hkey && r.hk.startsWith(hkey)) : [];
-      if (exact.length || variants.length) {
-        list = exact.concat(variants);
-        if (variants.length) matchType = exact.length ? 'variants' : 'prefix';
-      } else {
-        // reverse — user ne 165अ likha, data me 165 ho to bhi mile
-        list = list.filter((r) => r.hk && hkey.startsWith(r.hk));
-        matchType = 'prefix';
-      }
+    const { exact, variants } = houseMatches(houseKey(q.house));
+    if (exact.length || variants.length) {
+      results = voterRows(q.house);
+      matchType = exact.length ? (variants.length ? 'variants' : 'exact') : 'variants';
     }
-    if (q.name) list = list.filter((r) => (r.n || '').includes(q.name) || (r.rn || '').includes(q.name));
-    if (q.gender) list = list.filter((r) => r.g === q.gender);
-    const af = parseInt(q.ageFrom, 10);
-    const at = parseInt(q.ageTo, 10);
-    if (!isNaN(af)) list = list.filter((r) => r.a != null && r.a >= af);
-    if (!isNaN(at)) list = list.filter((r) => r.a != null && r.a <= at);
-    // serial se sort (pariwar ka order)
-    list.sort((a, b) => (a.s === b.s ? (Number(a.c) || 0) - (Number(b.c) || 0) : a.s.localeCompare(b.s)));
-    results = list.slice(0, 300);
   }
-  res.send(views.voterSearchPage({ q, sections: voters.sections, results, matchType, searched, source: voters.source }));
+  const households = new Set(voters.list.map((r) => r.hk).filter(Boolean)).size;
+  res.send(views.voterSearchPage({
+    q, results, matchType, searched, source: voters.source,
+    stats: { total: voters.list.length, households },
+  }));
+});
+
+// सूची डाउनलोड — ?house=134 => us parivar ki CSV; bina param => poori soochi makan-no ke hisab se
+app.get('/voter-list/download', (req, res) => {
+  const house = (req.query.house || '').toString().trim();
+  let rows;
+  let fname;
+  if (house) {
+    rows = voterRows(house);
+    fname = 'matdata-makan-' + (houseKey(house) || 'x') + '.csv';
+  } else {
+    rows = voters.list.slice();
+    fname = 'baghra-matdata-soochi-makan-wise.csv';
+  }
+  const makanNum = (r) => { const m = String(r.hk || '').match(/^\d+/); return m ? parseInt(m[0], 10) : 999999; };
+  rows.sort((a, b) => makanNum(a) - makanNum(b)
+    || String(a.hk).localeCompare(String(b.hk), 'hi')
+    || String(a.s).localeCompare(String(b.s), 'hi')
+    || (Number(a.c) || 0) - (Number(b.c) || 0));
+  const head = ['मकान नंबर', 'अनुभाग', 'भाग', 'क्रम', 'नाम', 'संबंध', 'संबंधी का नाम', 'आयु', 'लिंग', 'पहचान पत्र नंबर', 'PDF पृष्ठ'];
+  const lines = [head].concat(rows.map((r) => [r.h, r.s, r.p, r.c, r.n, r.r, r.rn, r.a, r.g, r.e, r.pg]));
+  const csv = '\uFEFF' + lines.map((cols) => cols.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="' + fname + '"');
+  res.send(csv);
 });
 
 // app install page (PWA)
