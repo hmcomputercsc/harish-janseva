@@ -49,5 +49,5 @@ module.exports = {
   DATA_DIR: path.join(__dirname, 'data'),
   UPLOAD_DIR: path.join(__dirname, 'data', 'uploads'),
 
-  PORT: 3000,
+  PORT: process.env.PORT ? Number(process.env.PORT) : 3000,
 };

@@ -134,6 +134,18 @@ function agentTag(sub) {
   return `<span style="color:var(--muted);font-size:12px;">सीधे (customer)</span>`;
 }
 
+// ---------- CALL option: dashboard se hi direct call ----------
+function telHref(num) {
+  let p = String(num || '').replace(/\D/g, '');
+  if (p.length === 10) p = '91' + p;         // 10 digit -> India number
+  return 'tel:+' + p;                         // +91XXXXXXXXXX — tap = dialer khulega
+}
+function callBtn(num, text) {
+  const p = String(num || '').replace(/\D/g, '');
+  if (p.length < 10) return '';               // number hi nahi — button mat dikhao
+  return `<a class="btn sm call" href="${telHref(p)}" title="${esc(text || 'Call करें')}">${I.phone} ${esc(text || 'कॉल')}</a>`;
+}
+
 // ---------- SUPER ADMIN dashboard ----------
 function adminDashboard({ st, subs, filters }) {
   const rows = subs.map((s) => {
@@ -146,9 +158,9 @@ function adminDashboard({ st, subs, filters }) {
     return `<tr>
       <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
       <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
-      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small>${s.fields.applicant_type === 'नाबालिग (पिता आवेदक)' ? '<br><small style="color:#b45309;font-weight:600">नाबालिग आवेदन</small>' : ''}</td>
+      <td><b>${esc(s.fields.name)}</b><br><a href="${telHref(s.fields.mobile)}" style="color:var(--muted); text-decoration:none;">${esc(s.fields.mobile)}</a>${s.fields.applicant_type === 'नाबालिग (पिता आवेदक)' ? '<br><small style="color:#b45309;font-weight:600">नाबालिग आवेदन</small>' : ''}</td>
       <td>${agentTag(s)}</td>
-      <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
+      <td style="white-space:nowrap;"><div class="call-flex">${callBtn(s.fields.mobile)}<a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></div></td>
       <td>${badge(s.status)}</td>
       <td>${payBadge(s)}</td>
       <td>${(s.docs || []).length} फाइल</td>
@@ -225,8 +237,8 @@ function agentDashboard({ st, subs, filters, agentName, agentPhone, agentRate, a
     return `<tr>
       <td><b>${esc(s.receipt)}</b><br><small style="color:var(--muted)">${new Date(s.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</small></td>
       <td>${esc(s.serviceName)}${svc && svc.fee ? `<br><small style="color:var(--green);font-weight:600">${esc(svc.fee)}</small>` : ''}</td>
-      <td><b>${esc(s.fields.name)}</b><br><small style="color:var(--muted)">${esc(s.fields.mobile)}</small></td>
-      <td><a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></td>
+      <td><b>${esc(s.fields.name)}</b><br><a href="${telHref(s.fields.mobile)}" style="color:var(--muted); text-decoration:none;">${esc(s.fields.mobile)}</a></td>
+      <td style="white-space:nowrap;"><div class="call-flex">${callBtn(s.fields.mobile)}<a href="https://wa.me/91${esc(s.fields.mobile)}?text=${encodeURIComponent(`नमस्ते ${s.fields.name} जी! आपका आवेदन (${s.receipt}) - ${s.serviceName} के बारे में:`)}" target="_blank" class="doc-link">${I.chat} WhatsApp</a></div></td>
       <td>${badge(s.status)}${s.status === 'rejected' && s.rejectedReason ? `<br><small style="color:#b91c1c">कारण: ${esc(s.rejectedReason)}</small>` : ''}</td>
       <td>${payBadge(s)}</td>
       <td style="white-space:nowrap;"><b style="color:var(--green)">₹${Number(s.commission) || 0}</b></td>
@@ -341,6 +353,7 @@ function detailDocs(sub) {
     <b style="color:#b91c1c;">⚠️ इस आवेदन में कोई दस्तावेज़ अपलोड नहीं हुआ</b>
     <div style="font-size:13px; color:#7f1d1d; margin:4px 0 10px;">अब फॉर्म बिना दस्तावेज़ भी जमा होता है — इसलिए ग्राहक ने दस्तावेज़ नहीं भेजे होंगे। काम शुरू करने से पहले नीचे के बटन से ग्राहक/एजेंट से WhatsApp पर दस्तावेज़ मांग लें।</div>
     ${waLink ? `<a class="btn sm orange" href="${waLink}" target="_blank" rel="noopener">WhatsApp पर दस्तावेज़ मांगें</a>` : ''}
+    ${callBtn(waPhone, 'ग्राहक को कॉल करें')}
   </div>`;
 }
 
@@ -352,7 +365,7 @@ function detailHeadStats(sub) {
     <div class="stat blue"><b style="font-size:20px">${esc(sub.receipt)}</b><span>रसीद नंबर</span></div>
     <div class="stat ${stColor}"><b style="font-size:16px">${STATUS[sub.status] ? STATUS[sub.status].label.split('—')[0] : ''}</b><span>Status</span></div>
     ${svc ? `<div class="stat green"><b>${esc(svc.fee)}</b><span>सेवा शुल्क</span></div>` : ''}
-    ${sub.agent ? `<div class="stat blue"><b style="font-size:15px">${esc(sub.agent.phone)}</b><span>एजेंट</span></div>` : ''}
+    ${sub.agent ? `<div class="stat blue"><b style="font-size:15px"><a href="${telHref(sub.agent.phone)}" style="color:inherit; text-decoration:none;">${esc(sub.agent.phone)} ${I.phone}</a></b><span>एजेंट — टैप करके कॉल करें</span></div>` : ''}
   </div>`;
 }
 
@@ -442,7 +455,7 @@ function adminDetailPage(sub) {
     <div class="panel">
       <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
       <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
-      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><div class="call-flex">${callBtn(sub.fields.mobile)}<a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></div></b></div>
       ${detailFields(sub)}
       ${sub.rejectedReason ? `<div class="err" style="margin-top:14px;">अस्वीकृति का कारण: ${esc(sub.rejectedReason)}</div>` : ''}
     </div>
@@ -482,7 +495,7 @@ function agentDetailPage(sub) {
     <div class="panel">
       <h2>${I.rupee} आवेदन की पूरी जानकारी</h2>
       <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>आवेदक का नाम</span><b>${esc(sub.fields.name)}</b></div>
-      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></b></div>
+      <div style="display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px dashed var(--line); font-size:14px;"><span>मोबाइल</span><b><div class="call-flex">${callBtn(sub.fields.mobile)}<a href="${custWa(sub)}" target="_blank">${esc(sub.fields.mobile)}</a> · <a class="doc-link" href="${custWa(sub)}" target="_blank">${I.chat} WhatsApp</a></div></b></div>
       ${detailFields(sub)}
     </div>
   </div>
@@ -585,6 +598,7 @@ function agentsPage({ agents, counts, msg }) {
           <span style="color:var(--muted); font-size:13px;">इस एजेंट के आवेदन: <b>${cnt}</b> · कमीशन कमाया: <b style="color:var(--green)">₹${cm}</b></span>
           <button class="btn sm" type="submit">नाम/रेट/पासवर्ड सेव करें</button>
           <div class="ag-danger">
+            ${callBtn(a.username, 'एजेंट को कॉल')}
             <button class="btn sm ${a.active ? 'danger' : ''}" type="submit" formaction="/admin/agents/update" onclick="this.form.active.value='${a.active ? '0' : '1'}';">${a.active ? 'ब्लॉक करें' : 'फिर चालू करें'}</button>
             <button class="btn sm danger" type="submit" formaction="/admin/agents/delete" onclick="return confirm('एजेंट ${esc(a.username)} हटाएँ? उसके पुराने आवेदन सुरक्षित रहेंगे।');">हटाएँ</button>
           </div>
@@ -632,6 +646,12 @@ function agentsPage({ agents, counts, msg }) {
 
 function baseCss() {
   return require('./views').css + `
+/* agent panel: form grid */
+/* CALL option — dashboard se direct call button */
+.btn.call{background:#16a34a; color:#fff;}
+.btn.call:hover{background:#15803d;}
+.btn.call svg{width:15px; height:15px;}
+.call-flex{display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap;}
 /* agent panel: form grid */
 .svc-box{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; margin-bottom:18px;}
 .svc-box-h{font-size:15px; font-weight:800; color:var(--blue); margin-bottom:12px;}
