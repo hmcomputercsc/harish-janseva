@@ -45,6 +45,17 @@ module.exports = {
   // Ye hi rate website ke "एजेंट बनें" page par bhi dikhta hai.
   DEFAULT_COMMISSION: 20,
 
+  // ---------- मतदाता सूची search pricing (विधान सभा list) ----------
+  // Pehli search FREE (EPIC number ke saath). Uske baad har naye makan
+  // number par EPIC number dekhne ke ₹10 — wallet se katenge.
+  // Gram Panchayat (प्रधान वाली) list hamesha FREE hai — koi login/charge nahi.
+  VOTER_SEARCH: {
+    FREE_SEARCHES: 1,     // 1 search mufat — poora (EPIC samet)
+    EPIC_PRICE: 10,       // ₹10 per naya makan — EPIC unlock
+    MIN_TOPUP: 10,        // wallet me minimum ₹10 jodein
+    // OTP/passkey nahi — simple login: mobile + 6-ank ka password (kuch bhi)
+  },
+
   // ---------- Storage ----------
   DATA_DIR: path.join(__dirname, 'data'),
   UPLOAD_DIR: path.join(__dirname, 'data', 'uploads'),

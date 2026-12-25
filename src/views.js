@@ -1284,49 +1284,223 @@ function agentSignupPage({ msg, err, rate }) {
 }
 
 // ---------- मतदाता सूची खोज (bilkul simple — सिर्फ मकान नंबर = पूरा परिवार) ----------
-function voterSearchPage({ q = {}, results = null, matchType = '', searched = false, source = '', stats = {} }) {
-  const house = q.house || '';
+// ============================================================
+//  मतदाता सूची — HUB (दो सूचियाँ: विधान सभा 2027 + ग्राम पंचायत बघरा)
+// ============================================================
+function voterHubPage({ vsStats = {}, gpStats = {} }) {
+  const vsHouses = esc(String(vsStats.households || 0));
+  const body = `
+<section class="hero" style="padding:36px 0 40px;"><div class="wrap">
+  <h1 style="font-size:30px;">मतदाता सूची — दो सूचियाँ</h1>
+  <p>बघरा की <b>विधान सभा मतदाता सूची 2027</b> और <b>ग्राम पंचायत बघरा की सूची (प्रधान वाली)</b> — दोनों में बस <b>मकान नंबर डालें</b>, उस मकान पर रहने वाले सब लोग (1, 1अ, 1ब, 1स — सब उप-नंबर समेत) एक साथ दिख जाएँगे।</p>
+</div></section>
 
-  let resultHtml = '';
-  if (searched && results && results.length) {
-    const groups = [];
-    const bySec = new Map();
-    for (const r of results) {
-      if (!bySec.has(r.s)) { const g = { name: r.s, part: r.p, rows: [] }; bySec.set(r.s, g); groups.push(g); }
-      bySec.get(r.s).rows.push(r);
-    }
-    const sectionsHtml = groups.map((g) => {
-      const rows = g.rows.map((r) => `
+<section><div class="wrap">
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px;">
+
+    <div class="status-card" style="border-top:4px solid var(--blue);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <h2 style="font-size:19px; margin:0; color:var(--blue);">🏛️ विधान सभा मतदाता सूची 2027</h2>
+        <span class="pill" style="background:#fef3c7; color:#92400e; font-weight:700; font-size:12px; padding:3px 10px; border-radius:99px; white-space:nowrap;">पहली खोज निःशुल्क</span>
+      </div>
+      <p style="color:var(--muted); font-size:14px; margin:10px 0 0;">
+        बघरा, पीरबड मजरा बघरा, बघरा पूर्वी — सभी ${esc(String(vsStats.sections || 22))} अनुभाग (भाग 237–249)।
+        <b>${esc(String(vsStats.total || 0))} मतदाता • ${vsHouses} मकान नंबर।</b>
+      </p>
+      <ul class="dlist" style="margin:12px 0;">
+        <li><span class="ck">${I.check}</span><span>मोबाइल + 6 अंक का पासवर्ड से सिंपल लॉगिन</span></li>
+        <li><span class="ck">${I.check}</span><span><b>पहली खोज पूरी तरह निःशुल्क</b> — वोटर ID नंबर (EPIC) समेत</span></li>
+        <li><span class="ck">${I.check}</span><span>उसके बाद हर नए मकान का EPIC नंबर <b>₹${esc(String(config.VOTER_SEARCH.EPIC_PRICE))}</b> (वॉलेट से)</span></li>
+        <li><span class="ck">${I.check}</span><span>एक बार ₹10 देकर खोला मकान <b>हमेशा के लिए खुला</b> रहता है</span></li>
+      </ul>
+      <a class="btn" style="width:100%; justify-content:center; font-size:16px;" href="/vidhan-sabha">🔍 विधान सभा सूची खोजें</a>
+      <small style="display:block; text-align:center; color:var(--muted); margin-top:8px;">EPIC नंबर नहीं चाहिए? नाम/पता/आयु वैसे ही मुफ़्त दिखती है।</small>
+    </div>
+
+    <div class="status-card" style="border-top:4px solid var(--green);">
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+        <h2 style="font-size:19px; margin:0; color:var(--green);">🏘️ ग्राम पंचायत बघरा — सूची (प्रधान वाली)</h2>
+        <span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; font-size:12px; padding:3px 10px; border-radius:99px; white-space:nowrap;">100% निःशुल्क</span>
+      </div>
+      <p style="color:var(--muted); font-size:14px; margin:10px 0 0;">
+        ग्राम पंचायत बघरा (वार्ड 1–${esc(String(gpStats.wards || 13))}) की मतदाता सूची — SIR 2026।
+        <b>${esc(String(gpStats.total || 0))} मतदाता • ${esc(String(gpStats.households || 0))} मकान नंबर।</b>
+      </p>
+      <ul class="dlist" style="margin:12px 0;">
+        <li><span class="ck">${I.check}</span><span><b>कोई लॉगिन नहीं, कोई पैसा नहीं</b> — सीधा मकान नंबर डालें</span></li>
+        <li><span class="ck">${I.check}</span><span>वोटर ID नंबर (EPIC) भी निःशुल्क दिखेगा</span></li>
+        <li><span class="ck">${I.check}</span><span>मकान 1 डालें तो 1अ / 1ब / 1स सब उप-नंबर खुलेंगे</span></li>
+      </ul>
+      <a class="btn" style="width:100%; justify-content:center; font-size:16px; background:var(--green);" href="/gram-panchayat">🔍 ग्राम पंचायत सूची खोजें — निःशुल्क</a>
+    </div>
+
+  </div>
+
+  <div class="ok" style="margin-top:16px;">
+    📌 नकद/दुकान वाले: दुकान पर आकर हम आपके लिए ₹${esc(String(config.VOTER_SEARCH.EPIC_PRICE))} में EPIC नंबर निकाल देंगे — या WhatsApp (${esc(config.PHONE_DISPLAY)}) पर मकान नंबर भेज दें।
+  </div>
+</div></section>
+
+<section style="background:#fff; border-top:1px solid var(--line);"><div class="wrap">
+  <div class="sec-h"><h2>मतदाता सूची से और क्या काम? — More Voter Services</h2></div>
+  <div class="steps">
+    <div class="step"><div class="no">1</div><h3>प्रिंट / PDF कॉपी</h3><p>परिवार की सूची "प्रिंट / PDF" बटन से कॉपी ले सकते हैं — या WhatsApp (${esc(config.PHONE_DISPLAY)}) पर माँग लें।</p></div>
+    <div class="step"><div class="no">2</div><h3>नई वोटर ID (18+)</h3><p>नाम पहली बार वोटर लिस्ट में जुड़वाना है? <a href="/sevayen" style="color:var(--blue)">सभी सेवाएँ</a> देखें या WhatsApp करें।</p></div>
+    <div class="step"><div class="no">3</div><h3>शादी के बाद वोटर ID</h3><p>लड़की की शादी के बाद नई वोटर ID या पता बदलवाना — <a href="/seva/voter-vivah" style="color:var(--blue)">विवाह वोटर ID सेवा</a> पर आवेदन करें।</p></div>
+  </div>
+</div></section>`;
+  return layout('मतदाता सूची — विधान सभा + ग्राम पंचायत', body, 'voterlist');
+}
+
+// ---------- simple voter login (mobile + 4–8 ank password) ----------
+function voterLoginPage({ err = '', msg = '', back = '/vidhan-sabha' } = {}) {
+  const body = `
+<section class="hero" style="padding:34px 0 36px;"><div class="wrap">
+  <h1 style="font-size:28px;">लॉगिन — सिंपल वाला</h1>
+  <p>बस <b>मोबाइल नंबर</b> + <b>6 अंक का पासवर्ड</b> (कोई भी — जो आप खुद बना लें)। OTP का झंझट नहीं।</p>
+</div></section>
+<section><div class="wrap">
+  <div class="status-card" style="max-width:460px; margin:0 auto;">
+    ${err ? `<div class="err">${esc(err)}</div>` : ''}
+    ${msg ? `<div class="ok">${esc(msg)}</div>` : ''}
+    <form method="POST" action="/voter-login">
+      <input type="hidden" name="back" value="${esc(back)}">
+      <label style="font-weight:700;">मोबाइल नंबर (10 अंक)</label>
+      <input type="tel" name="mobile" required pattern="[0-9]{10}" inputmode="numeric" maxlength="10"
+        placeholder="जैसे: 9876543210" style="font-size:19px; padding:12px; margin:8px 0 14px;">
+      <label style="font-weight:700;">पासवर्ड (4–8 अंक का नंबर — कुछ भी)</label>
+      <input type="password" name="password" required inputmode="numeric" maxlength="8"
+        placeholder="जैसे: 123456" style="font-size:19px; padding:12px; margin:8px 0 6px;">
+      <small style="display:block; color:var(--muted); margin-bottom:14px;">
+        🆕 नया उपयोगकर्ता? बस अपना मोबाइल + नया पासवर्ड बनाकर भेज दें — <b>खाता अपने आप बन जाएगा</b>।
+        पहली खोज निःशुल्क मिलेगी।
+      </small>
+      <button class="btn" type="submit" style="width:100%; justify-content:center; font-size:17px;">लॉगिन / खाता बनाएँ</button>
+    </form>
+    <p style="text-align:center; margin:14px 0 0; font-size:13px; color:var(--muted);">
+      पासवर्ड भूल गए? WhatsApp करें: <a href="https://wa.me/${config.WHATSAPP}" target="_blank" rel="noopener">${esc(config.PHONE_DISPLAY)}</a>
+    </p>
+  </div>
+</div></section>`;
+  return layout('लॉगिन — मतदाता सूची', body, 'voterlist');
+}
+
+// ---------- shared: sub-house grouping (1 -> 1, 1अ, 1ब, 1स sab alag group) ----------
+function hkNum(k) {
+  const m = String(k || '').match(/^\d+/);
+  return m ? parseInt(m[0], 10) : 999999;
+}
+
+function houseGroups(results) {
+  const map = new Map();
+  for (const r of results) {
+    const k = String(r.hk || r.h || '—');
+    if (!map.has(k)) map.set(k, { hk: k, h: r.h || k, rows: [], wards: new Set(), booths: new Set(), secs: new Set() });
+    const g = map.get(k);
+    g.rows.push(r);
+    if (r.w) g.wards.add(String(r.w));
+    if (r.s) g.booths.add(String(r.s));
+    if (r.s && r.p) g.secs.add(r.s + (r.p ? ' (भाग ' + r.p + ')' : ''));
+  }
+  const groups = Array.from(map.values());
+  groups.sort((a, b) => hkNum(a.hk) - hkNum(b.hk) || String(a.hk).localeCompare(String(b.hk)));
+  groups.forEach((g) => g.rows.sort((a, b) => String(a.s || '').localeCompare(String(b.s || ''), 'hi') || (Number(a.c) || 0) - (Number(b.c) || 0)));
+  return groups;
+}
+
+// EPIC cell — showEpic false par lock dikhao
+function epicCell(r, showEpic) {
+  if (showEpic) return `<td style="font-family:monospace; font-weight:700; white-space:nowrap;">${esc(r.e || '—')}</td>`;
+  return `<td style="white-space:nowrap; color:var(--muted);">🔒 <b>लॉक</b></td>`;
+}
+
+function groupTablesHtml(groups, { showEpic, kind = 'vs' }) {
+  return groups.map((g) => {
+    const meta = kind === 'gp'
+      ? (g.wards.size ? `वार्ड ${esc(Array.from(g.wards).join(', '))}` : '')
+      : (g.secs.size ? esc(Array.from(g.secs).slice(0, 3).join(' • ')) : '');
+    const rows = g.rows.map((r) => `
         <tr>
           <td>${esc(String(r.c))}</td>
           <td><b>${esc(r.n)}</b></td>
           <td>${esc((r.r || '') + ' — ' + (r.rn || '—'))}</td>
-          <td>${esc(String(r.a == null ? '—' : r.a))}</td>
-          <td>${esc(r.g)}</td>
-          <td style="font-family:monospace; font-weight:700; white-space:nowrap;">${esc(r.e)}</td>
+          <td>${esc(String(r.a == null || r.a === 0 ? '—' : r.a))}</td>
+          <td>${esc(r.g || '—')}</td>
+          <td style="font-size:12px; color:var(--muted);">${esc(kind === 'gp' ? String(r.s || '—') : String(r.s || '—'))}</td>
+          ${epicCell(r, showEpic)}
         </tr>`).join('');
-      return `
-      <div style="margin-top:16px;">
-        <h3 style="font-size:15px; margin:0 0 8px; color:var(--blue);">${esc(g.name)} <small style="color:var(--muted); font-weight:400;">(भाग ${esc(g.part)} — ${g.rows.length} मतदाता)</small></h3>
-        <div class="table-scroll"><table class="tbl">
-          <thead><tr><th>क्रम</th><th>नाम</th><th>पिता/पति/माता</th><th>आयु</th><th>लिंग</th><th>पहचान पत्र नंबर (Voter ID)</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table></div>
+    const thead = `<thead><tr><th>क्रम</th><th>नाम</th><th>पिता/पति/माता</th><th>आयु</th><th>लिंग</th><th>${kind === 'gp' ? 'मतदान केंद्र' : 'अनुभाग'}</th><th>वोटर ID (EPIC)</th></tr></thead>`;
+    return `
+      <div style="margin-top:14px;">
+        <h3 style="font-size:16px; margin:0 0 6px; color:var(--blue);">🏠 मकान नंबर <b>${esc(g.h)}</b>
+          <small style="color:var(--muted); font-weight:400;">— ${g.rows.length} मतदाता${meta ? ' • ' + meta : ''}</small></h3>
+        <div class="table-scroll"><table class="tbl">${thead}<tbody>${rows}</tbody></table></div>
       </div>`;
-    }).join('');
+  }).join('');
+}
+
+// ---------- विधान सभा search (login + 1 free + ₹10 EPIC) ----------
+function vsSearchPage({ q = {}, results = null, matchType = '', searched = false, source = '', stats = {},
+                        user = null, isAdmin = false, unlockedNow = false } = {}) {
+  const house = q.house || '';
+  const price = config.VOTER_SEARCH.EPIC_PRICE;
+  const freeUsed = user ? Boolean(user.freeUsed) : true;
+  const balance = user ? Number(user.balance) || 0 : 0;
+
+  // kis makan par lock lagana hai?
+  let showEpic = true;
+  let lockedKeys = [];
+  if (searched && results && results.length && !isAdmin) {
+    const keys = Array.from(new Set(results.map((r) => String(r.hk || '')).filter(Boolean)));
+    lockedKeys = keys.filter((k) => !(user.unlocked || []).includes(k));
+    showEpic = !freeUsed || lockedKeys.length === 0;
+  }
+
+  const topBar = `
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+    <div>
+      ${isAdmin
+        ? '<span class="pill" style="background:#e0e7ff; color:#3730a3; font-weight:700; padding:4px 12px; border-radius:99px;">👑 एडमिन व्यू — सब खुला (कोई चार्ज नहीं)</span>'
+        : `<span class="pill" style="background:#e0e7ff; color:#3730a3; font-weight:700; padding:4px 12px; border-radius:99px;">👤 ${esc(user ? user.mobile : '')}</span>
+           <span class="pill" style="background:${balance >= price ? '#dcfce7' : '#fef3c7'}; color:${balance >= price ? '#166534' : '#92400e'}; font-weight:700; padding:4px 12px; border-radius:99px;">💰 वॉलेट ₹${balance}</span>
+           ${freeUsed ? '' : '<span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; padding:4px 12px; border-radius:99px; margin-left:6px;">🎁 आपकी पहली खोज निःशुल्क बाकी है</span>'}`}
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      ${isAdmin ? '' : `<a class="btn sm out" href="/wallet">💰 वॉलेट</a>`}
+      <a class="btn sm out" href="/voter-logout">बाहर</a>
+    </div>
+  </div>`;
+
+  let resultHtml = '';
+  if (searched && results && results.length) {
+    const groups = houseGroups(results);
+    const unlockHtml = (!showEpic && !isAdmin) ? `
+      <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:12px; padding:14px; margin-top:12px; text-align:center;">
+        <b style="font-size:16px;">वोटर ID नंबर (EPIC) देखने के लिए ₹${price} — वॉलेट से कटेगा</b>
+        <p style="color:var(--muted); font-size:13px; margin:6px 0 12px;">एक बार भुगतान के बाद यह मकान नंबर (सब उप-नंबर समेत) आपके खाते में <b>हमेशा के लिए खुला</b> रहेगा — दोबारा ₹10 नहीं लगेगा।</p>
+        ${balance >= price
+          ? `<form method="POST" action="/vidhan-sabha/unlock" style="display:inline-block;">
+               <input type="hidden" name="house" value="${esc(house)}">
+               <button class="btn" type="submit" style="font-size:16px;">🔓 EPIC नंबर दिखाएँ — ₹${price}</button>
+             </form>`
+          : `<a class="btn" style="background:#d97706; font-size:16px;" href="/wallet?need=${price}">💰 पहले वॉलेट में ₹${price} जोड़ें</a>`}
+        <small style="display:block; margin-top:8px; color:var(--muted);">नाम, पिता का नाम, आयु — सब मुफ़्त दिख रहा है। सिर्फ वोटर ID नंबर लॉक है।</small>
+      </div>` : '';
 
     resultHtml = `
     <div class="status-card" style="margin-top:16px;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-        <h2 style="font-size:18px; color:var(--blue); margin:0;">🏠 मकान नंबर <b>${esc(house)}</b> — ${results.length} मतदाता मिले, ${groups.length} अनुभाग/परिवार</h2>
+        <h2 style="font-size:18px; color:var(--blue); margin:0;">🏠 मकान नंबर <b>${esc(house)}</b> — ${results.length} मतदाता, ${groups.length} मकान/उप-नंबर</h2>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <a class="btn sm out" href="/voter-list/download?house=${encodeURIComponent(house)}">⬇️ इस परिवार की सूची (CSV)</a>
+          <a class="btn sm out" href="/vidhan-sabha/download?house=${encodeURIComponent(house)}">⬇️ CSV${showEpic ? '' : ' (EPIC लॉक)'}</a>
           <button type="button" class="btn sm out" onclick="window.print()">🖨️ प्रिंट / PDF</button>
         </div>
       </div>
-      ${matchType === 'variants' ? '<div class="ok" style="margin-top:10px;">ℹ️ इसी मकान नंबर के वेरिएंट भी जोड़ दिए गए हैं (जैसे 134 के साथ 134अ / 134-1) — एक ही परिवार के मकान होते हैं।</div>' : ''}
-      ${sectionsHtml}
-      <p style="font-size:13px; color:var(--muted); margin:12px 0 0;">स्रोत: ${esc(source || 'मतदाता सूची 2027')}। सूची में कुछ मिस हो तो ऊपर "पूरी सूची डाउनलोड" करके Excel में खोजें — या WhatsApp (${config.PHONE_DISPLAY}) करें।</p>
+      ${unlockedNow ? `<div class="ok" style="margin-top:10px;">✅ वोटर ID नंबर खुल गए — यह मकान अब हमेशा आपके लिए खुला रहेगा।</div>` : ''}
+      ${matchType === 'variants' ? '<div class="ok" style="margin-top:10px;">ℹ️ इसी मकान के सब उप-नंबर (1अ/1ब/1स जैसे) एक साथ खोल दिए गए हैं — नीचे हर मकान अपनी अलग टेबल में।</div>' : ''}
+      ${unlockHtml}
+      ${groupTablesHtml(groups, { showEpic, kind: 'vs' })}
+      <p style="font-size:13px; color:var(--muted); margin:12px 0 0;">स्रोत: ${esc(source || 'मतदाता सूची 2027')}।</p>
     </div>`;
   } else if (searched) {
     resultHtml = `
@@ -1335,23 +1509,26 @@ function voterSearchPage({ q = {}, results = null, matchType = '', searched = fa
         मकान नंबर <b>${esc(house)}</b> पर कोई मतदाता नहीं मिला। ऐसा करें:
         <ul style="margin:8px 0 0 18px; text-align:left;">
           <li>नंबर दोबारा देखें — घर के बाहर लिखा नंबर डालें। 134, 134अ, 134-1 — कोई भी तरीका चलेगा।</li>
-          <li>नीचे <b>पूरी सूची डाउनलोड</b> करके Excel में Ctrl+F से ढूँढें।</li>
-          <li>फिर भी न मिले तो WhatsApp (${config.PHONE_DISPLAY}) पर नाम + मकान नंबर भेजें — हम ढूँढ देंगे।</li>
+          <li>ग्राम पंचायत सूची में भी देखें — <a href="/gram-panchayat?house=${encodeURIComponent(house)}" style="color:var(--blue)">वहाँ खोजें</a> (निःशुल्क)।</li>
+          <li>फिर भी न मिले तो WhatsApp (${esc(config.PHONE_DISPLAY)}) पर नाम + मकान नंबर भेजें — हम ढूँढ देंगे।</li>
         </ul>
       </div>
     </div>`;
+  } else if (searched && !freeUsed) {
+    // no results — free search kharch NAHI hui (results khali the)
   }
 
   const body = `
-<section class="hero" style="padding:36px 0 40px;"><div class="wrap">
-  <h1 style="font-size:30px;">मकान नंबर से पूरा परिवार खोजें</h1>
-  <p>गाँव बघरा (सभी अनुभाग — पीरबड मजरा बघरा, बघरा पूर्वी समेत) की मतदाता सूची 2027।
-  <b>बस मकान नंबर डालें</b> — उस मकान के पूरे परिवार की सूची पहचान पत्र नंबर (Voter ID) के साथ तुरंत आ जाएगी।</p>
+<section class="hero" style="padding:32px 0 36px;"><div class="wrap">
+  <h1 style="font-size:28px;">🏛️ विधान सभा मतदाता सूची 2027 — मकान नंबर से</h1>
+  <p>बघरा + पीरबड मजरा बघरा + बघरा पूर्वी — सभी अनुभाग। <b>${esc(String(stats.total || 0))} मतदाता • ${esc(String(stats.households || 0))} मकान नंबर।</b>
+  पहली खोज निःशुल्क (EPIC समेत) — बाद में हर नए मकान का EPIC ₹${price}।</p>
 </div></section>
 
 <section><div class="wrap">
+  ${topBar}
   <div class="status-card">
-    <form method="GET" action="/voter-list" style="text-align:center;">
+    <form method="GET" action="/vidhan-sabha" style="text-align:center;">
       <label style="font-weight:700; font-size:16px;">मकान नंबर (House No.)</label>
       <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
         <input type="text" name="house" required placeholder="जैसे: 134" value="${esc(house)}"
@@ -1359,32 +1536,195 @@ function voterSearchPage({ q = {}, results = null, matchType = '', searched = fa
         <button class="btn" type="submit" style="font-size:17px;">🔍 पूरा परिवार दिखाएँ</button>
       </div>
       <small style="display:block; margin-top:12px; color:var(--muted);">
-        कुछ और भरना नहीं — बस मकान नंबर। 134 लिखेंगे तो 134अ / 134-1 भी अपने आप मिल जाएँगे।
+        134 लिखेंगे तो 134अ / 134-1 (सब उप-नंबर) भी अपने आप मिल जाएँगे — हर मकान अलग टेबल में खुलेगा।
       </small>
     </form>
-    <div style="border-top:1px solid var(--line); margin-top:14px; padding-top:12px; display:flex; gap:10px; flex-wrap:wrap; justify-content:center; align-items:center;">
-      <a class="btn sm out" href="/voter-list/download">⬇️ पूरी सूची डाउनलोड करें (मकान नंबर के हिसाब से — Excel/CSV)</a>
-      <small style="color:var(--muted);">सूची में: ${esc(String(stats.total || 0))} मतदाता • ${esc(String(stats.households || 0))} मकान नंबर</small>
-    </div>
   </div>
   ${resultHtml}
 </div></section>
 
 <section style="background:#fff; border-top:1px solid var(--line);"><div class="wrap">
-  <div class="sec-h"><h2>मतदाता सूची से और क्या काम? — More Voter Services</h2></div>
+  <div class="sec-h"><h2>समझें — कैसे चलता है</h2></div>
   <div class="steps">
-    <div class="step"><div class="no">1</div><h3>प्रिंट / PDF कॉपी</h3><p>परिवार की सूची "प्रिंट / PDF" बटन से कॉपी ले सकते हैं — या WhatsApp (${config.PHONE_DISPLAY}) पर माँग लें।</p></div>
-    <div class="step"><div class="no">2</div><h3>नई वोटर ID (18+)</h3><p>नाम पहली बार वोटर लिस्ट में जुड़वाना है? <a href="/sevayen" style="color:var(--blue)">सभी सेवाएँ</a> देखें या WhatsApp करें।</p></div>
-    <div class="step"><div class="no">3</div><h3>शादी के बाद वोटर ID</h3><p>लड़की की शादी के बाद नई वोटर ID या पता बदलवाना — <a href="/seva/voter-vivah" style="color:var(--blue)">विवाह वोटर ID सेवा</a> पर आवेदन करें।</p></div>
+    <div class="step"><div class="no">1</div><h3>पहली खोज निःशुल्क</h3><p>खाता बनाते ही पहली खोज पूरी निःशुल्क — वोटर ID नंबर समेत। नाम/पता हर खोज में मुफ़्त दिखता है।</p></div>
+    <div class="step"><div class="no">2</div><h3>₹${price} — EPIC खोलें</h3><p>बाद की खोजों में EPIC नंबर ₹${price}/मकान है — वॉलेट से कटता है। खुला मकान फिर हमेशा खुला।</p></div>
+    <div class="step"><div class="no">3</div><h3>ग्राम पंचायत सूची मुफ़्त</h3><p>प्रधान वाली (ग्राम पंचायत बघरा) सूची में EPIC भी निःशुल्क — <a href="/gram-panchayat" style="color:var(--blue)">वहाँ खोजें</a>।</p></div>
   </div>
 </div></section>`;
+  return layout('विधान सभा मतदाता सूची — खोज', body, 'voterlist');
+}
 
-  return layout('मतदाता सूची खोज', body, 'voterlist');
+// ---------- ग्राम पंचायत बघरा search — 100% FREE (no login) ----------
+function gpSearchPage({ q = {}, results = null, matchType = '', searched = false, source = '', stats = {}, gpReady = true } = {}) {
+  const house = q.house || '';
+
+  let resultHtml = '';
+  if (searched && gpReady && results && results.length) {
+    const groups = houseGroups(results);
+    resultHtml = `
+    <div class="status-card" style="margin-top:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <h2 style="font-size:18px; color:var(--green); margin:0;">🏠 मकान नंबर <b>${esc(house)}</b> — ${results.length} मतदाता, ${groups.length} मकान/उप-नंबर</h2>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <a class="btn sm out" href="/gram-panchayat/download?house=${encodeURIComponent(house)}">⬇️ CSV</a>
+          <button type="button" class="btn sm out" onclick="window.print()">🖨️ प्रिंट / PDF</button>
+        </div>
+      </div>
+      ${matchType === 'variants' ? '<div class="ok" style="margin-top:10px;">ℹ️ इसी मकान के सब उप-नंबर (1अ/1ब/1स जैसे) एक साथ खोल दिए गए हैं — नीचे हर मकान अपनी अलग टेबल में।</div>' : ''}
+      ${groupTablesHtml(groups, { showEpic: true, kind: 'gp' })}
+      <p style="font-size:13px; color:var(--muted); margin:12px 0 0;">स्रोत: ${esc(source || 'ग्राम पंचायत बघरा मतदाता सूची (SIR 2026)')} — यह सूची हमेशा निःशुल्क।</p>
+    </div>`;
+  } else if (searched && gpReady) {
+    resultHtml = `
+    <div class="status-card" style="margin-top:16px;">
+      <div class="err" style="margin:0;">
+        मकान नंबर <b>${esc(house)}</b> पर कोई मतदाता नहीं मिला।
+        <ul style="margin:8px 0 0 18px; text-align:left;">
+          <li>नंबर दोबारा देखें — 134, 134अ, 134-1 कोई भी तरीका चलेगा।</li>
+          <li>विधान सभा सूची में भी देखें — <a href="/vidhan-sabha?house=${encodeURIComponent(house)}" style="color:var(--blue)">वहाँ खोजें</a>।</li>
+          <li>फिर भी न मिले तो WhatsApp (${esc(config.PHONE_DISPLAY)}) पर नाम + मकान नंबर भेजें।</li>
+        </ul>
+      </div>
+    </div>`;
+  } else if (searched && !gpReady) {
+    resultHtml = `<div class="status-card" style="margin-top:16px;"><div class="err" style="margin:0;">ग्राम पंचायत सूची अभी अपलोड हो रही है — 1–2 घंटे में चल जाएगी। तब तक विधान सभा सूची इस्तेमाल करें।</div></div>`;
+  }
+
+  const body = `
+<section class="hero" style="padding:32px 0 36px;"><div class="wrap">
+  <h1 style="font-size:28px;">🏘️ ग्राम पंचायत बघरा — मतदाता सूची <span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; padding:4px 12px; border-radius:99px; font-size:14px; vertical-align:middle;">निःशुल्क</span></h1>
+  <p>प्रधान वाली ग्राम पंचायत सूची (SIR 2026) — <b>बिना लॉगिन, बिना पैसा</b>। मकान नंबर डालें — 1, 1अ, 1ब, 1स सब उप-नंबर एक साथ खुलेंगे।
+  ${stats.total ? `<b>${esc(String(stats.total))} मतदाता • ${esc(String(stats.households || 0))} मकान नंबर</b> — वोटर ID नंबर भी निःशुल्क।` : ''}</p>
+</div></section>
+
+<section><div class="wrap">
+  <div class="status-card">
+    <form method="GET" action="/gram-panchayat" style="text-align:center;">
+      <label style="font-weight:700; font-size:16px;">मकान नंबर (House No.)</label>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
+        <input type="text" name="house" required placeholder="जैसे: 1" value="${esc(house)}"
+          style="font-size:22px; text-align:center; max-width:260px; padding:12px;">
+        <button class="btn" type="submit" style="font-size:17px; background:var(--green);">🔍 निःशुल्क खोजें</button>
+      </div>
+      <small style="display:block; margin-top:12px; color:var(--muted);">
+        मकान 1 डालेंगे तो 1अ / 1ब / 1स — सब अलग-अलग टेबल में खुल जाएँगे।
+      </small>
+    </form>
+  </div>
+  ${resultHtml}
+</div></section>`;
+  return layout('ग्राम पंचायत बघरा सूची — निःशुल्क', body, 'voterlist');
+}
+
+// ---------- wallet (voter user) ----------
+function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 } = {}) {
+  const price = config.VOTER_SEARCH.EPIC_PRICE;
+  const balance = Number(user.balance) || 0;
+  const upiEnc = encodeURIComponent(upiId || config.DEFAULT_UPI);
+  const nameEnc = encodeURIComponent('हर्षिश जन सेवा');
+
+  const txnRows = txns.map((t) => `
+      <tr>
+        <td style="white-space:nowrap;">${new Date(t.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
+        <td>${t.type === 'credit' ? '⬆️ जोड़' : '⬇️ कटौती'}</td>
+        <td><b style="color:${t.type === 'credit' ? 'var(--green)' : '#b91c1c'};">₹${esc(String(t.amount))}</b></td>
+        <td>${esc(t.reason || '—')}${t.utr ? `<br><small style="color:var(--muted)">UTR: ${esc(t.utr)}</small>` : ''}</td>
+        <td>${t.status === 'pending' ? '<span style="color:#b45309; font-weight:700;">⏳ एडमिन की अपेक्षा</span>'
+             : t.status === 'approved' ? '<span style="color:var(--green); font-weight:700;">✅ जुड़ गया</span>'
+             : t.status === 'rejected' ? '<span style="color:#b91c1c; font-weight:700;">❌ रद्द</span>'
+             : '✅'}</td>
+      </tr>`).join('');
+
+  const body = `
+<section class="hero" style="padding:30px 0 34px;"><div class="wrap">
+  <h1 style="font-size:28px;">💰 मेरा वॉलेट</h1>
+  <p>EPIC नंबर खोलने (${price} रुपये/मकान) के लिए यहाँ पैसा रखें। UPI से भेजें, UTR नंबर डालें — एडमिन जाँच कर वॉलेट में जोड़ देगा।</p>
+</div></section>
+
+<section><div class="wrap">
+  ${msg ? `<div class="ok">${esc(msg)}</div>` : ''}
+  ${err ? `<div class="err">${esc(err)}</div>` : ''}
+  ${need ? `<div class="err">खोज के लिए ₹${esc(String(need))} चाहिए — पहले वॉलेट में पैसा जोड़ें (नीचे तरीका है)।</div>` : ''}
+
+  <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px;">
+
+    <div class="status-card">
+      <div style="background:linear-gradient(135deg,#1d4ed8,#1e40af); color:#fff; border-radius:14px; padding:20px; text-align:center;">
+        <div style="font-size:14px; opacity:.85;">बैलेंस</div>
+        <div style="font-size:42px; font-weight:800;">₹${balance}</div>
+        <div style="font-size:12px; opacity:.85;">👤 ${esc(user.mobile)} • ${user.unlocked.length ? user.unlocked.length + ' मकान खुले हैं' : 'अभी कोई मकान खुला नहीं'}</div>
+      </div>
+      <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
+        <a class="btn out sm" href="/vidhan-sabha">🔍 EPIC खोजें</a>
+        <a class="btn out sm" href="/gram-panchayat">🏘️ मुफ़्त सूची</a>
+        <a class="btn out sm" href="/voter-logout">बाहर</a>
+      </div>
+      <div style="border-top:1px solid var(--line); margin-top:14px; padding-top:10px; font-size:13px; color:var(--muted);">
+        🎁 पहली खोज: <b>${user.freeUsed ? 'इस्तेमाल हो चुकी' : 'निःशुल्क बाकी है (EPIC समेत)'}</b>
+      </div>
+    </div>
+
+    <div class="status-card">
+      <h2 style="font-size:18px; margin:0 0 6px; color:var(--blue);">➕ पैसा जोड़ें (UPI)</h2>
+      <ol style="font-size:14px; color:var(--muted); margin:0 0 12px; padding-left:20px;">
+        <li>नीचे रकम चुनें → <b>UPI से भेजें</b> (GPay/PhonePe/Paytm)</li>
+        <li>भेजने के बाद payment app के history में मिला <b>UTR/Reference नंबर</b> नीचे डालें</li>
+        <li>एडमिन जाँच कर वॉलेट में जोड़ देगा (कुछ मिनट में)</li>
+      </ol>
+      <div style="text-align:center; background:#eff6ff; border:1.5px dashed #93c5fd; border-radius:12px; padding:12px; margin-bottom:12px;">
+        <div style="font-size:13px; color:var(--muted);">UPI ID (इसी पर भेजना है)</div>
+        <div style="font-size:19px; font-weight:800; font-family:monospace; color:var(--blue);">${esc(upiId || config.DEFAULT_UPI)}</div>
+        <div style="font-size:13px; color:var(--muted); margin-top:2px;">या WhatsApp (${esc(config.PHONE_DISPLAY)}) पर स्क्रीनशॉट भेज दें</div>
+      </div>
+      <label style="font-weight:700;">रकम चुनें</label>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;">
+        ${[10, 20, 50, 100, 200].map((v) => `<button type="button" class="btn sm out js-amt" data-amt="${v}" style="margin:0;">₹${v}</button>`).join('')}
+      </div>
+      <form method="POST" action="/wallet/topup">
+        <label>रकम (₹)</label>
+        <input type="number" id="amt" name="amount" min="${config.VOTER_SEARCH.MIN_TOPUP}" max="5000" required placeholder="जैसे: 50" style="font-size:17px; padding:10px; margin:6px 0;">
+        <label>UTR / Reference नंबर</label>
+        <input type="text" name="utr" required maxlength="24" placeholder="payment app history में मिलेगा (12 अंक जैसा)" style="font-size:15px; padding:10px; margin:6px 0;">
+        <button class="btn" type="submit" style="width:100%; justify-content:center; margin-top:8px;">✅ UTR जमा करें — एडमिन जोड़ेगा</button>
+      </form>
+      <a id="paylink" class="btn" style="width:100%; justify-content:center; margin-top:10px; background:var(--green); display:none;" href="#" rel="noopener">📲 अभी UPI से भेजें</a>
+      <small style="display:block; text-align:center; color:var(--muted); margin-top:6px; font-size:12px;">मोबाइल पर यह बटन GPay/PhonePe खोल देगा। कंप्यूटर पर UPI ID को अपने app में डालें।</small>
+    </div>
+  </div>
+
+  <div class="status-card" style="margin-top:16px;">
+    <h2 style="font-size:18px; margin:0 0 10px;">📜 वॉलेट इतिहास</h2>
+    <div class="table-scroll"><table class="tbl">
+      <thead><tr><th>तिथि</th><th>प्रकार</th><th>रकम</th><th>कारण</th><th>स्थिति</th></tr></thead>
+      <tbody>${txnRows || '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--muted);">अभी कुछ नहीं — पहली बार ₹10 जोड़कर EPIC खोलें।</td></tr>'}</tbody>
+    </table></div>
+  </div>
+</div></section>
+
+<script>
+(function(){
+  var upi = ${JSON.stringify(upiId || config.DEFAULT_UPI)};
+  var amt = document.getElementById('amt');
+  var link = document.getElementById('paylink');
+  function upd(){
+    var a = parseInt((amt && amt.value) || 0, 10);
+    if (a > 0) {
+      link.href = 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent('हर्षिश जन सेवा') + '&am=' + a + '&cu=INR&tn=' + encodeURIComponent('Wallet Recharge');
+      link.style.display = 'flex';
+    } else link.style.display = 'none';
+  }
+  document.querySelectorAll('.js-amt').forEach(function(b){
+    b.addEventListener('click', function(){ amt.value = b.getAttribute('data-amt'); upd(); });
+  });
+  amt.addEventListener('input', upd);
+})();
+</script>`;
+  return layout('मेरा वॉलेट', body, 'voterlist');
 }
 
 module.exports = {
   esc, I, badge, STATUS, css, slideImgUrl,
   homePage, servicesPage, serviceDetailPage, appInstallPage, statusPage, receiptPage, errorPage,
   agentSignupPage,
-  voterSearchPage,
+  voterHubPage, voterLoginPage, vsSearchPage, gpSearchPage, walletPage,
 };

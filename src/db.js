@@ -5,6 +5,7 @@
 //  - मोबाइल नंबर से आवेदन खोज
 // ============================================================
 const fs = require('fs');
+const crypto = require('crypto');
 const config = require('./config');
 const storage = require('./storage');
 
@@ -61,6 +62,9 @@ function normalize(db) {
     db.agentsSeeded = true;
   }
   db.submissions.forEach(normalizePay);
+  if (!Array.isArray(db.users)) db.users = [];
+  db.users.forEach(normalizeVoterUser);
+  if (!Array.isArray(db.walletTxns)) db.walletTxns = [];
   return db;
 }
 
@@ -403,6 +407,205 @@ function deleteAgent(username) {
   });
 }
 
+// ============================================================
+//  VOTER USERS + WALLET (मतदाता सूची search ke liye simple login)
+//  - Login: mobile (10 ank) + 6-ank password (kuch bhi) — naya number
+//    pehli baar aaye to account apne aap ban jaata hai.
+//  - Pehli 1 search FREE (EPIC samet). Uske baad naye makan number par
+//    EPIC dekhne ke ₹10 — wallet se kat kar us makan hamesha unlock ho jata hai.
+//  - Wallet top-up: UPI karke UTR/reference no jama karo -> admin approve
+//    karega -> balance add hoga.
+// ============================================================
+function pwHash(mobile, password) {
+  return crypto.createHash('sha256').update(String(mobile) + '::' + String(password) + '::hjs-voter-v1').digest('hex');
+}
+
+function normalizeVoterUser(u) {
+  if (!u) return u;
+  u.mobile = String(u.mobile || '');
+  u.balance = Number(u.balance) || 0;
+  if (typeof u.freeUsed !== 'boolean') u.freeUsed = false;
+  if (!Array.isArray(u.unlocked)) u.unlocked = [];
+  if (!Array.isArray(u.searches)) u.searches = [];
+  if (!u.createdAt) u.createdAt = new Date().toISOString();
+  return u;
+}
+
+function cleanMobile(m) {
+  const d = String(m || '').replace(/\D/g, '');
+  // 91-prefixed bhi chalega
+  return d.length === 12 && d.startsWith('91') ? d.slice(2) : d;
+}
+
+// Login/register ek hi kaam: naya number -> account banao; purana -> password match
+function findOrCreateVoter(mobile, password) {
+  const m = cleanMobile(mobile);
+  if (!/^\d{10}$/.test(m)) throw new Error('मोबाइल नंबर 10 अंक का होना चाहिए।');
+  const pw = String(password || '').trim();
+  if (!/^\d{4,8}$/.test(pw)) throw new Error('Password 4–8 अंक का नंबर रखें (जैसे 6 अंक) — याद रखने आसान।');
+  return atomically((db) => {
+    let u = db.users.find((x) => x.mobile === m);
+    if (!u) {
+      u = normalizeVoterUser({ mobile: m, pw: pwHash(m, pw), balance: 0, freeUsed: false, unlocked: [], searches: [] });
+      db.users.push(u);
+      return { user: u, created: true };
+    }
+    if (u.pw !== pwHash(m, pw)) throw new Error('यह मोबाइल नंबर पहले से है — पुराना ही password डालें (भूल गए तो WhatsApp करें: ' + config.PHONE_DISPLAY + ')।');
+    normalizeVoterUser(u);
+    return { user: u, created: false };
+  });
+}
+
+async function findVoter(mobile) {
+  const db = await load();
+  const m = cleanMobile(mobile);
+  return db.users.find((x) => x.mobile === m) || null;
+}
+
+// search history + pehli free search mark
+function recordVoterSearch(mobile, houseKeys) {
+  const m = cleanMobile(mobile);
+  if (!m) return;
+  return atomically((db) => {
+    const u = db.users.find((x) => x.mobile === m);
+    if (!u) return null;
+    u.freeUsed = true;
+    const keys = (houseKeys || []).filter(Boolean).map(String);
+    if (keys.length) {
+      keys.forEach((k) => { if (!u.unlocked.includes(k)) u.unlocked.push(k); });
+    }
+    u.searches.push({ t: new Date().toISOString(), h: keys[0] || '' });
+    if (u.searches.length > 50) u.searches = u.searches.slice(-50);
+    return u;
+  });
+}
+
+// EPIC unlock — ₹10 kaat kar in makan numbers ko hamesha unlock karo
+function unlockHouseEpic(mobile, houseKeys, price) {
+  const m = cleanMobile(mobile);
+  const keys = (houseKeys || []).filter(Boolean).map(String);
+  if (!keys.length) throw new Error('मकान नंबर नहीं मिला।');
+  return atomically((db) => {
+    const u = db.users.find((x) => x.mobile === m);
+    if (!u) throw new Error('खाता नहीं मिला — दोबारा login करें।');
+    const fresh = keys.filter((k) => !u.unlocked.includes(k));
+    if (!fresh.length) return { charged: 0, already: true, user: u };
+    const p = Number(price) || (config.VOTER_SEARCH && config.VOTER_SEARCH.EPIC_PRICE) || 10;
+    if (Number(u.balance) < p) {
+      const e = new Error('वॉलेट में पैसा कम है — पहले ₹' + p + ' जोड़ें।');
+      e.code = 'INSUFFICIENT_BALANCE';
+      throw e;
+    }
+    u.balance = Number(u.balance) - p;
+    fresh.forEach((k) => { if (!u.unlocked.includes(k)) u.unlocked.push(k); });
+    if (!Array.isArray(db.walletTxns)) db.walletTxns = [];
+    db.walletTxns.push({
+      id: 'w' + Date.now() + Math.floor(Math.random() * 1000),
+      mobile: m,
+      type: 'debit',
+      amount: p,
+      reason: 'EPIC नंबर — मकान ' + fresh.slice(0, 6).join(', ') + (fresh.length > 6 ? '…' : ''),
+      status: 'done',
+      createdAt: new Date().toISOString(),
+    });
+    return { charged: p, already: false, user: u };
+  });
+}
+
+// wallet top-up request (UTR ke saath) — admin approve karega
+function requestTopup({ mobile, amount, utr }) {
+  const m = cleanMobile(mobile);
+  const amt = Math.round(Number(amount));
+  if (!m || !/^\d{10}$/.test(m)) throw new Error('पहले login करें।');
+  if (!amt || amt < (config.VOTER_SEARCH ? config.VOTER_SEARCH.MIN_TOPUP : 10)) throw new Error('कम से कम ₹' + (config.VOTER_SEARCH ? config.VOTER_SEARCH.MIN_TOPUP : 10) + ' जोड़ें।');
+  if (amt > 5000) throw new Error('एक बार में ₹5,000 से ज़्यादा नहीं।');
+  const ref = String(utr || '').trim();
+  if (!/^[A-Za-z0-9\-]{4,24}$/.test(ref)) throw new Error('UPI का UTR/Reference नंबर डालें (12 अंक जैसा — payment app ke history me milta hai)।');
+  return atomically((db) => {
+    let u = db.users.find((x) => x.mobile === m);
+    if (!u) { u = normalizeVoterUser({ mobile: m, pw: '', balance: 0 }); db.users.push(u); }
+    if (!Array.isArray(db.walletTxns)) db.walletTxns = [];
+    // same UTR dubara na jama ho
+    if (db.walletTxns.some((t) => t.utr && t.utr.toLowerCase() === ref.toLowerCase())) {
+      throw new Error('यह UTR पहले जमा हो चुका है — दूसरा payment भेजकर उसका UTR डालें।');
+    }
+    const txn = {
+      id: 'w' + Date.now() + Math.floor(Math.random() * 1000),
+      mobile: m,
+      type: 'credit',
+      amount: amt,
+      utr: ref,
+      reason: 'वॉलेट रिचार्ज (UPI)',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    db.walletTxns.push(txn);
+    return txn;
+  });
+}
+
+// admin: top-up approve/reject
+function decideTopup(txnId, approve) {
+  return atomically((db) => {
+    const t = (db.walletTxns || []).find((x) => x.id === txnId);
+    if (!t) throw new Error('रिक्वेस्ट नहीं मिली।');
+    if (t.status !== 'pending') throw new Error('यह रिक्वेस्ट पहले ही निपट चुकी है।');
+    t.status = approve ? 'approved' : 'rejected';
+    t.decidedAt = new Date().toISOString();
+    if (approve) {
+      const u = db.users.find((x) => x.mobile === t.mobile);
+      if (!u) { db.users.push(normalizeVoterUser({ mobile: t.mobile, pw: '', balance: Number(t.amount) || 0 })); }
+      else u.balance = Number(u.balance) + (Number(t.amount) || 0);
+    }
+    return t;
+  });
+}
+
+// admin: seedha paisa add/remove (bina UTR — dukaan par cash aaye to)
+function adminAdjustWallet(mobile, amount, note) {
+  const m = cleanMobile(mobile);
+  const amt = Math.round(Number(amount));
+  if (!m || !/^\d{10}$/.test(m)) throw new Error('10 अंक का मोबाइल नंबर डालें।');
+  if (!amt) throw new Error('रकम (amount) डालें — minus (-) लगाकर कटौती।');
+  return atomically((db) => {
+    let u = db.users.find((x) => x.mobile === m);
+    if (!u) u = db.users[db.users.push(normalizeVoterUser({ mobile: m, pw: '', balance: 0 })) - 1];
+    u.balance = Number(u.balance) + amt;
+    if (u.balance < 0) u.balance = 0;
+    if (!Array.isArray(db.walletTxns)) db.walletTxns = [];
+    db.walletTxns.push({
+      id: 'w' + Date.now() + Math.floor(Math.random() * 1000),
+      mobile: m,
+      type: amt > 0 ? 'credit' : 'debit',
+      amount: Math.abs(amt),
+      reason: note || (amt > 0 ? 'एडमिन द्वारा जोड़ा (नकद)' : 'एडमिन द्वारा कटौती'),
+      status: 'done',
+      by: 'admin',
+      createdAt: new Date().toISOString(),
+    });
+    return u;
+  });
+}
+
+async function listWalletTxns({ mobile, status, limit = 60 } = {}) {
+  const db = await load();
+  let list = (db.walletTxns || []).slice().reverse();
+  const m = cleanMobile(mobile);
+  if (m) list = list.filter((t) => t.mobile === m);
+  if (status) list = list.filter((t) => t.status === status);
+  return list.slice(0, limit);
+}
+
+async function listVoterUsers(limit = 200) {
+  const db = await load();
+  return db.users.slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).slice(0, limit);
+}
+
+function voterPwOk(mobile, password) {
+  // sirf check (naya account banaye bina)
+  return findVoter(mobile).then((u) => Boolean(u && u.pw === pwHash(cleanMobile(mobile), String(password || '').trim())));
+}
+
 module.exports = {
   DEFAULT_SLIDES,
   createSubmission,
@@ -425,4 +628,16 @@ module.exports = {
   deleteAgent,
   agentCounts,
   agentEarnings,
+  // voter users + wallet
+  findOrCreateVoter,
+  findVoter,
+  recordVoterSearch,
+  unlockHouseEpic,
+  requestTopup,
+  decideTopup,
+  adminAdjustWallet,
+  listWalletTxns,
+  listVoterUsers,
+  voterPwOk,
+  cleanMobile,
 };

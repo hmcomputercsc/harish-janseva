@@ -190,6 +190,7 @@ function adminDashboard({ st, subs, filters }) {
     </div>
     <div class="acts">
       <a class="btn sm" href="/admin/agents" style="background:#eef2ff; color:#4338ca; border-color:#c7d2fe;">👥 एजेंट बनाएँ / एजेंट प्रबंधन</a>
+      <a class="btn sm" href="/admin/wallet" style="background:#dcfce7; color:#166534; border-color:#bbf7d0;">💰 वॉलेट / EPIC रिचार्ज</a>
       <a class="btn sm orange" href="/admin/settings">⚙ Hero बैनर / UPI सेटिंग्स</a>
       <a class="btn sm out" href="/" target="_blank">Website dekhein</a>
       <a class="btn sm out" href="/admin/export.csv">Excel (CSV) Download</a>
@@ -644,6 +645,113 @@ function agentsPage({ agents, counts, msg }) {
   return shell('एजेंट प्रबंधन', body);
 }
 
+// ---------- WALLET admin (voter EPIC recharge approve + user balances) ----------
+function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err = '' } = {}) {
+  const pending = txns.filter((t) => t.status === 'pending' && t.type === 'credit');
+  const history = txns.filter((t) => !(t.status === 'pending' && t.type === 'credit'));
+
+  const pendingRows = pending.map((t) => `
+    <tr>
+      <td style="white-space:nowrap;">${new Date(t.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
+      <td><b>${esc(t.mobile)}</b></td>
+      <td><b style="color:var(--green)">₹${esc(String(t.amount))}</b></td>
+      <td><span style="font-family:monospace;">${esc(t.utr || '—')}</span></td>
+      <td style="white-space:nowrap;">
+        <form method="POST" action="/admin/wallet/decide/${esc(t.id)}" style="display:inline;">
+          <input type="hidden" name="approve" value="1">
+          <button class="btn sm" style="background:var(--green)" type="submit">✓ Approve — ₹${esc(String(t.amount))} जोड़ें</button>
+        </form>
+        <form method="POST" action="/admin/wallet/decide/${esc(t.id)}" style="display:inline;">
+          <input type="hidden" name="approve" value="0">
+          <button class="btn sm danger" type="submit">✕ Reject</button>
+        </form>
+      </td>
+    </tr>`).join('');
+
+  const histRows = history.slice(0, 80).map((t) => `
+    <tr>
+      <td style="white-space:nowrap;">${new Date(t.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
+      <td>${esc(t.mobile)}</td>
+      <td>${t.type === 'credit' ? '⬆️ जोड़' : '⬇️ कटौती'}</td>
+      <td><b>₹${esc(String(t.amount))}</b></td>
+      <td>${esc(t.reason || '—')}${t.utr ? ` <small style="color:var(--muted)">(UTR ${esc(t.utr)})</small>` : ''}</td>
+      <td>${t.status === 'pending' ? '⏳' : t.status === 'approved' ? '✅' : t.status === 'rejected' ? '❌' : '✔'}</td>
+    </tr>`).join('');
+
+  const userRows = users.map((u) => `
+    <tr>
+      <td><b>${esc(u.mobile)}</b></td>
+      <td><b style="color:${(Number(u.balance) || 0) > 0 ? 'var(--green)' : '#b91c1c'}">₹${esc(String(u.balance || 0))}</b></td>
+      <td>${u.freeUsed ? 'हो चुकी' : '<b style="color:var(--green)">बाकी</b>'}</td>
+      <td>${(u.unlocked || []).length}</td>
+      <td style="white-space:nowrap;">
+        <a class="btn sm out" href="https://wa.me/91${esc(u.mobile)}" target="_blank" rel="noopener">WhatsApp</a>
+      </td>
+    </tr>`).join('');
+
+  const totalBalance = users.reduce((a, u) => a + (Number(u.balance) || 0), 0);
+
+  const body = `
+<div class="adm-wrap">
+  <div class="admin-head">
+    <div>
+      <h1>💰 वॉलेट — मतदाता EPIC रिचार्ज</h1>
+      <small style="color:var(--muted)">ग्राहक UPI से पैसा भेजकर UTR जमा करता है — यहाँ जाँच कर Approve करें (बैलेंस में जुड़ जाएगा)। EPIC = ₹${esc(String(epicPrice))}/मकान। दुकान पर नकद आए तो नीचे "सीधा जोड़ें" से manual credit करें।</small>
+    </div>
+    <div class="acts">
+      <a class="btn sm out" href="/admin">← Dashboard</a>
+      <a class="btn sm danger" href="/logout">Logout</a>
+    </div>
+  </div>
+
+  ${msg ? `<div class="ok" style="margin-bottom:14px;">${esc(msg)}</div>` : ''}
+  ${err ? `<div class="err" style="margin-bottom:14px;">${esc(err)}</div>` : ''}
+
+  <div class="panel" style="margin-bottom:18px;">
+    <h2>⏳ Pending recharge (${pending.length})</h2>
+    ${pending.length ? `
+    <div class="table-scroll"><table class="tbl">
+      <thead><tr><th>समय</th><th>मोबाइल</th><th>रकम</th><th>UTR/Reference</th><th></th></tr></thead>
+      <tbody>${pendingRows}</tbody>
+    </table></div>`
+    : '<p style="color:var(--muted); font-size:13.5px; margin:0;">अभी कोई pending recharge नहीं है।</p>'}
+  </div>
+
+  <div class="panel" style="margin-bottom:18px;">
+    <h2>➕ सीधा जोड़ें / काटें (नकद/दुकान)</h2>
+    <form method="POST" action="/admin/wallet/adjust">
+      <div class="ag-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
+        <div><label>मोबाइल (10 अंक)</label><input name="mobile" required pattern="\\d{10}" inputmode="numeric" placeholder="जैसे: 7835908508"></div>
+        <div><label>रकम ₹ (+ जोड़ / − काट)</label><input name="amount" required inputmode="numeric" placeholder="50 या -10"></div>
+        <div><label>कारण (optional)</label><input name="note" maxlength="80" placeholder="दुकान पर नकद"></div>
+      </div>
+      <button class="btn" type="submit" style="margin-top:12px;">वॉलेट अपडेट करें</button>
+    </form>
+  </div>
+
+  <div class="panel" style="margin-bottom:18px;">
+    <h2>👥 खाते (${users.length}) — कुल बैलेंस ₹${totalBalance}</h2>
+    ${users.length ? `
+    <div class="table-scroll"><table class="tbl">
+      <thead><tr><th>मोबाइल</th><th>बैलेंस</th><th>फ्री खोज</th><th>खुले मकान</th><th></th></tr></thead>
+      <tbody>${userRows}</tbody>
+    </table></div>`
+    : '<p style="color:var(--muted); font-size:13.5px; margin:0;">अभी कोई खाता नहीं।</p>'}
+  </div>
+
+  <div class="panel">
+    <h2>📜 पूरा इतिहास</h2>
+    ${history.length ? `
+    <div class="table-scroll"><table class="tbl">
+      <thead><tr><th>समय</th><th>मोबाइल</th><th>प्रकार</th><th>रकम</th><th>कारण</th><th></th></tr></thead>
+      <tbody>${histRows}</tbody>
+    </table></div>`
+    : '<p style="color:var(--muted); font-size:13.5px; margin:0;">अभी कुछ नहीं।</p>'}
+  </div>
+</div>`;
+  return shell('वॉलेट — EPIC रिचार्ज', body);
+}
+
 function baseCss() {
   return require('./views').css + `
 /* agent panel: form grid */
@@ -667,4 +775,4 @@ function baseCss() {
 `;
 }
 
-module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage, agentsPage };
+module.exports = { loginPage, adminDashboard, agentDashboard, adminDetailPage, agentDetailPage, settingsPage, agentsPage, walletAdminPage };

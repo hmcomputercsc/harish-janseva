@@ -229,8 +229,16 @@ app.get('/seva/:slug', wrap(async (req, res) => {
   res.send(views.serviceDetailPage(svc, await getSession(req), await db.getSettings()));
 }));
 
-// ---------- मतदाता सूची खोज (bilkul simple — sirf मकान नंबर = पूरा परिवार) ----------
-// हाऊस नं 29 / 165 अ / 188-अ / 931-1 / 931/1 — sab ek tarah ki key banta hai
+// ============================================================
+//  मतदाता सूची — दो सूचियाँ
+//  1) विधान सभा 2027 (src/voters.js) — login + पहली खोज free + ₹10/मकान EPIC
+//  2) ग्राम पंचायत बघरा (src/votersGP.js) — 100% निःशुल्क, बिना login
+//  हाऊस नं 29 / 165 अ / 188-अ / 931-1 / 931/1 — sab ek tarah ki key banta hai;
+//  मकान 1 डालें तो 1अ/1ब/1स (सब उप-नंबर) एक साथ खुलते हैं।
+// ============================================================
+let votersGP = null;
+try { votersGP = require('./votersGP'); } catch (e) { votersGP = null; }
+
 function houseKey(h) {
   let s = String(h || '').trim().toLowerCase();
   s = s.replace(/^(हाऊस|एच|house)\s*(नं|नम्बर|न)?\s*[-–]?\s*/, '');
@@ -239,12 +247,12 @@ function houseKey(h) {
 }
 
 // exact match + isi makan ke variants (165 -> 165अ / 165-1; lekin 12 -> 125 galat match NAHI)
-function houseMatches(key) {
+function houseMatches(list, key) {
   const keyS = String(key || '');
   if (!keyS) return { exact: [], variants: [] };
   const base = keyS.replace(/[^\d]+$/, '') || keyS; // trailing letters hatao (165अ -> 165)
-  const exact = voters.list.filter((r) => r.hk === keyS);
-  const variants = voters.list.filter((r) => {
+  const exact = list.filter((r) => r.hk === keyS);
+  const variants = list.filter((r) => {
     if (r.hk === keyS) return false;
     if (base !== keyS && r.hk === base) return true; // user ne 165अ likha, data me 165
     const h = String(r.h || '');
@@ -257,56 +265,256 @@ function houseMatches(key) {
   return { exact, variants };
 }
 
-function voterRows(house) {
-  const { exact, variants } = houseMatches(houseKey(house));
+function voterRows(list, house) {
+  const { exact, variants } = houseMatches(list, houseKey(house));
   const rows = exact.concat(variants);
   rows.sort((a, b) => (Number(a.p) || 0) - (Number(b.p) || 0)
-    || (a.s === b.s ? (Number(a.c) || 0) - (Number(b.c) || 0) : a.s.localeCompare(b.s)));
+    || (a.s === b.s ? (Number(a.c) || 0) - (Number(b.c) || 0) : String(a.s).localeCompare(String(b.s), 'hi')));
   return rows.slice(0, 300);
 }
 
+function listStats(list) {
+  const total = list.length;
+  const households = new Set(list.map((r) => r.hk).filter(Boolean)).size;
+  const sections = new Set(list.map((r) => r.s).filter(Boolean)).size;
+  const wards = new Set(list.map((r) => r.w).filter(Boolean)).size;
+  return { total, households, sections, wards };
+}
+
+function csvOf(rows, { showEpic }) {
+  const makanNum = (r) => { const m = String(r.hk || '').match(/^\d+/); return m ? parseInt(m[0], 10) : 999999; };
+  rows = rows.slice().sort((a, b) => makanNum(a) - makanNum(b)
+    || String(a.hk).localeCompare(String(b.hk), 'hi')
+    || String(a.s).localeCompare(String(b.s), 'hi')
+    || (Number(a.c) || 0) - (Number(b.c) || 0));
+  const head = ['मकान नंबर', 'अनुभाग/मतदान केंद्र', 'भाग/वार्ड', 'क्रम', 'नाम', 'संबंध', 'संबंधी का नाम', 'आयु', 'लिंग']
+    .concat(showEpic ? ['पहचान पत्र नंबर (EPIC)'] : ['पहचान पत्र नंबर — ₹10 (लॉक)'])
+    .concat(['PDF पृष्ठ']);
+  const line = (r) => [r.h, r.s, (r.p || r.w || ''), r.c, r.n, r.r, r.rn, r.a, r.g]
+    .concat(showEpic ? [r.e] : [''])
+    .concat([r.pg]);
+  return '\uFEFF' + [head].concat(rows.map(line))
+    .map((cols) => cols.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+}
+
+// ---------- voter session (simple login users — alag cookie, admin/agent se alag) ----------
+const VCOOKIE = 'hjs_voter';
+const VOTER_DAYS = 90;
+
+function makeVoterToken(mobile) {
+  const exp = Date.now() + VOTER_DAYS * 24 * 3600 * 1000;
+  const data = `${mobile}.voter.${exp}`;
+  const sig = crypto.createHmac('sha256', config.ADMIN_SECRET).update(data).digest('hex');
+  return `${data}.${sig}`;
+}
+
+function getVoterSession(req) {
+  const cookie = req.headers.cookie || '';
+  const m = cookie.split(/;\s*/).find((c) => c.startsWith(VCOOKIE + '='));
+  if (!m) return null;
+  const t = decodeURIComponent(m.slice(VCOOKIE.length + 1));
+  const parts = t.split('.');
+  if (parts.length !== 4) return null;
+  const [user, role, exp, sig] = parts;
+  if (role !== 'voter' || !/^\d+$/.test(exp) || Date.now() > Number(exp)) return null;
+  const expect = crypto.createHmac('sha256', config.ADMIN_SECRET).update(`${user}.${role}.${exp}`).digest('hex');
+  if (sig !== expect) return null;
+  return { user, role: 'voter' };
+}
+
+function setVoterCookie(req, res, token) {
+  const secure = (req.secure || IS_VERCEL) ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${VCOOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${VOTER_DAYS * 86400}`);
+}
+
+// VS list par: admin login ho to sab khula (dukan ke counter par owner khud nikalega);
+// warna simple-login user ke wallet/unlock ke hisab se.
+async function voterCtx(req) {
+  const s = await getSession(req);
+  const isAdmin = Boolean(s && s.role === 'admin');
+  const vs = getVoterSession(req);
+  const user = (!isAdmin && vs) ? await db.findVoter(vs.user) : null;
+  return { isAdmin, user };
+}
+
+const voterLoginRedirect = (back) => '/voter-login?back=' + encodeURIComponent(back);
+
+// ---------- routes: hub + login + wallet ----------
 app.get('/voter-list', (req, res) => {
+  const gpReady = Boolean(votersGP && votersGP.list && votersGP.list.length);
+  res.send(views.voterHubPage({
+    vsStats: listStats(voters.list),
+    gpStats: gpReady ? listStats(votersGP.list) : {},
+  }));
+});
+
+app.get('/voter-login', (req, res) => {
+  const raw = (req.query.back || '/vidhan-sabha').toString();
+  const back = raw.startsWith('/') ? raw : '/vidhan-sabha';
+  if (getVoterSession(req)) return res.redirect(back);
+  res.send(views.voterLoginPage({ back, msg: (req.query.msg || '').toString() }));
+});
+
+app.post('/voter-login', wrap(async (req, res) => {
+  const mobile = (req.body.mobile || '').toString().trim();
+  const password = (req.body.password || '').toString().trim();
+  const raw = (req.body.back || '/vidhan-sabha').toString();
+  const back = raw.startsWith('/') ? raw : '/vidhan-sabha';
+  try {
+    const { user, created } = await db.findOrCreateVoter(mobile, password);
+    setVoterCookie(req, res, makeVoterToken(user.mobile));
+    return res.redirect(back + (back.includes('?') ? '&' : '?') + (created ? 'new=1' : ''));
+  } catch (e) {
+    res.send(views.voterLoginPage({ err: (e && e.message) || 'लॉगिन नहीं हुआ — दोबारा कोशिश करें।', back }));
+  }
+}));
+
+app.get('/voter-logout', (req, res) => {
+  res.setHeader('Set-Cookie', `${VCOOKIE}=; Path=/; HttpOnly; Max-Age=0`);
+  res.redirect('/voter-list');
+});
+
+app.get('/wallet', wrap(async (req, res) => {
+  const vs = getVoterSession(req);
+  const user = vs ? await db.findVoter(vs.user) : null;
+  if (!user) return res.redirect(voterLoginRedirect('/wallet'));
+  const settings = await db.getSettings();
+  const txns = await db.listWalletTxns({ mobile: user.mobile, limit: 50 });
+  res.send(views.walletPage({
+    user, txns,
+    upiId: settings.upiId,
+    msg: (req.query.msg || '').toString(),
+    err: (req.query.err || '').toString(),
+    need: Number(req.query.need) || 0,
+  }));
+}));
+
+app.post('/wallet/topup', wrap(async (req, res) => {
+  const vs = getVoterSession(req);
+  if (!vs) return res.redirect(voterLoginRedirect('/wallet'));
+  const amount = Number(req.body.amount);
+  const utr = (req.body.utr || '').toString().trim();
+  try {
+    await db.requestTopup({ mobile: vs.user, amount, utr });
+    return res.redirect('/wallet?msg=' + encodeURIComponent('UTR मिल गया — एडमिन जाँच कर वॉलेट में ₹' + Math.round(amount) + ' जोड़ देगा।'));
+  } catch (e) {
+    return res.redirect('/wallet?err=' + encodeURIComponent((e && e.message) || 'रिक्वेस्ट नहीं बन सकी।'));
+  }
+}));
+
+// ---------- विधान सभा search (login zaroori; pehli 1 free; ₹10/नया मकान EPIC) ----------
+app.get('/vidhan-sabha', wrap(async (req, res) => {
+  const ctx = await voterCtx(req);
+  const isAdmin = ctx.isAdmin;
+  let user = ctx.user;
+  if (!isAdmin && !user) return res.redirect(voterLoginRedirect('/vidhan-sabha'));
+  const q = { house: (req.query.house || '').toString().trim() };
+  const searched = Boolean(q.house);
+  const unlockedNow = req.query.new === '1' || req.query.unlocked === '1';
+  let results = null;
+  let matchType = '';
+  if (searched) {
+    const { exact, variants } = houseMatches(voters.list, houseKey(q.house));
+    if (exact.length || variants.length) {
+      results = voterRows(voters.list, q.house);
+      matchType = exact.length ? (variants.length ? 'variants' : 'exact') : 'variants';
+      // pehli FREE search sirf ab kharch hoti hai (results milne par) — keys unlock ho jayengi
+      if (!isAdmin && user && !user.freeUsed) {
+        const keys = Array.from(new Set(results.map((r) => String(r.hk || '')).filter(Boolean)));
+        await db.recordVoterSearch(user.mobile, keys);
+        user = await db.findVoter(user.mobile) || user;
+      }
+    }
+  }
+  res.send(views.vsSearchPage({
+    q, results, matchType, searched,
+    source: voters.source,
+    stats: listStats(voters.list),
+    user: isAdmin ? null : user,
+    isAdmin, unlockedNow,
+  }));
+}));
+
+app.post('/vidhan-sabha/unlock', wrap(async (req, res) => {
+  const vs = getVoterSession(req);
+  const house = (req.body.house || '').toString().trim();
+  if (!vs) return res.redirect(voterLoginRedirect('/vidhan-sabha?house=' + encodeURIComponent(house)));
+  const { exact, variants } = houseMatches(voters.list, houseKey(house));
+  const keys = Array.from(new Set(exact.concat(variants).map((r) => String(r.hk || '')).filter(Boolean)));
+  if (!keys.length) return res.redirect('/vidhan-sabha?house=' + encodeURIComponent(house));
+  try {
+    await db.unlockHouseEpic(vs.user, keys, config.VOTER_SEARCH.EPIC_PRICE);
+    return res.redirect('/vidhan-sabha?house=' + encodeURIComponent(house) + '&unlocked=1');
+  } catch (e) {
+    if (e && e.code === 'INSUFFICIENT_BALANCE') return res.redirect('/wallet?need=' + config.VOTER_SEARCH.EPIC_PRICE);
+    return res.redirect('/wallet?err=' + encodeURIComponent((e && e.message) || 'अनलॉक नहीं हुआ।'));
+  }
+}));
+
+app.get('/vidhan-sabha/download', wrap(async (req, res) => {
+  const house = (req.query.house || '').toString().trim();
+  const { isAdmin, user } = await voterCtx(req);
+  let rows;
+  let fname;
+  let showEpic = isAdmin; // poori soochi / bina login — EPIC band (pricing safe)
+  if (house) {
+    rows = voterRows(voters.list, house);
+    fname = 'vidhan-sabha-makan-' + (houseKey(house) || 'x') + '.csv';
+    if (!isAdmin && user) {
+      const keys = Array.from(new Set(rows.map((r) => String(r.hk || '')).filter(Boolean)));
+      showEpic = !user.freeUsed || keys.every((k) => (user.unlocked || []).includes(k));
+    }
+  } else {
+    rows = voters.list.slice();
+    fname = 'baghra-vidhan-sabha-makan-wise.csv';
+  }
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="' + fname + '"');
+  res.send(csvOf(rows, { showEpic }));
+}));
+
+// purana link — VS download par le jao (EPIC wahan bhi same rules)
+app.get('/voter-list/download', (req, res) => {
+  res.redirect(301, '/vidhan-sabha/download' + (req.query.house ? '?house=' + encodeURIComponent(req.query.house) : ''));
+});
+
+// ---------- ग्राम पंचायत बघरा search — 100% निःशुल्क (no login, EPIC khula) ----------
+app.get('/gram-panchayat', (req, res) => {
+  const gpReady = Boolean(votersGP && votersGP.list && votersGP.list.length);
   const q = { house: (req.query.house || '').toString().trim() };
   const searched = Boolean(q.house);
   let results = null;
   let matchType = '';
-  if (searched) {
-    const { exact, variants } = houseMatches(houseKey(q.house));
+  if (searched && gpReady) {
+    const { exact, variants } = houseMatches(votersGP.list, houseKey(q.house));
     if (exact.length || variants.length) {
-      results = voterRows(q.house);
+      results = voterRows(votersGP.list, q.house);
       matchType = exact.length ? (variants.length ? 'variants' : 'exact') : 'variants';
     }
   }
-  const households = new Set(voters.list.map((r) => r.hk).filter(Boolean)).size;
-  res.send(views.voterSearchPage({
-    q, results, matchType, searched, source: voters.source,
-    stats: { total: voters.list.length, households },
+  res.send(views.gpSearchPage({
+    q, results, matchType, searched,
+    source: gpReady ? votersGP.source : '',
+    stats: gpReady ? listStats(votersGP.list) : {},
+    gpReady,
   }));
 });
 
-// सूची डाउनलोड — ?house=134 => us parivar ki CSV; bina param => poori soochi makan-no ke hisab se
-app.get('/voter-list/download', (req, res) => {
+app.get('/gram-panchayat/download', (req, res) => {
+  const gpReady = Boolean(votersGP && votersGP.list && votersGP.list.length);
   const house = (req.query.house || '').toString().trim();
   let rows;
   let fname;
-  if (house) {
-    rows = voterRows(house);
-    fname = 'matdata-makan-' + (houseKey(house) || 'x') + '.csv';
+  if (house && gpReady) {
+    rows = voterRows(votersGP.list, house);
+    fname = 'gram-panchayat-makan-' + (houseKey(house) || 'x') + '.csv';
   } else {
-    rows = voters.list.slice();
-    fname = 'baghra-matdata-soochi-makan-wise.csv';
+    rows = gpReady ? votersGP.list.slice() : [];
+    fname = 'baghra-gram-panchayat-makan-wise.csv';
   }
-  const makanNum = (r) => { const m = String(r.hk || '').match(/^\d+/); return m ? parseInt(m[0], 10) : 999999; };
-  rows.sort((a, b) => makanNum(a) - makanNum(b)
-    || String(a.hk).localeCompare(String(b.hk), 'hi')
-    || String(a.s).localeCompare(String(b.s), 'hi')
-    || (Number(a.c) || 0) - (Number(b.c) || 0));
-  const head = ['मकान नंबर', 'अनुभाग', 'भाग', 'क्रम', 'नाम', 'संबंध', 'संबंधी का नाम', 'आयु', 'लिंग', 'पहचान पत्र नंबर', 'PDF पृष्ठ'];
-  const lines = [head].concat(rows.map((r) => [r.h, r.s, r.p, r.c, r.n, r.r, r.rn, r.a, r.g, r.e, r.pg]));
-  const csv = '\uFEFF' + lines.map((cols) => cols.map((c) => '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="' + fname + '"');
-  res.send(csv);
+  res.send(csvOf(rows, { showEpic: true })); // GP list hamesha free — EPIC samet
 });
 
 // app install page (PWA)
@@ -698,6 +906,46 @@ app.post('/admin/agents/delete', requireAdmin, wrap(async (req, res) => {
   }
   res.redirect('/admin/agents?msg=' + encodeURIComponent(msg));
 }));
+
+// ---------- ADMIN: वॉलेट (voter EPIC recharge approvals) ----------
+app.get('/admin/wallet', requireAdmin, wrap(async (req, res) => {
+  const [txns, users] = await Promise.all([
+    db.listWalletTxns({ limit: 120 }),
+    db.listVoterUsers(400),
+  ]);
+  res.send(adminViews.walletAdminPage({
+    txns, users,
+    epicPrice: config.VOTER_SEARCH.EPIC_PRICE,
+    msg: (req.query.msg || '').toString(),
+    err: (req.query.err || '').toString(),
+  }));
+}));
+
+app.post('/admin/wallet/decide/:txnId', requireAdmin, wrap(async (req, res) => {
+  try {
+    const t = await db.decideTopup(req.params.txnId, req.body.approve === '1');
+    const msg = req.body.approve === '1'
+      ? '✅ ₹' + t.amount + ' — ' + t.mobile + ' के वॉलेट में जुड़ गया।'
+      : '❌ रिक्वेस्ट रद्द कर दी।';
+    res.redirect('/admin/wallet?msg=' + encodeURIComponent(msg));
+  } catch (e) {
+    res.redirect('/admin/wallet?err=' + encodeURIComponent((e && e.message) || 'नहीं हुआ।'));
+  }
+}));
+
+app.post('/admin/wallet/adjust', requireAdmin, wrap(async (req, res) => {
+  try {
+    await db.adminAdjustWallet(
+      (req.body.mobile || '').toString(),
+      (req.body.amount || '').toString(),
+      (req.body.note || '').toString().slice(0, 80)
+    );
+    res.redirect('/admin/wallet?msg=' + encodeURIComponent('वॉलेट अपडेट हो गया।'));
+  } catch (e) {
+    res.redirect('/admin/wallet?err=' + encodeURIComponent((e && e.message) || 'नहीं हुआ।'));
+  }
+}));
+
 
 // ---------- AGENT panel (sirf apna kaam) ----------
 app.get('/agent', requireAgent, wrap(async (req, res) => {
