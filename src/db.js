@@ -512,21 +512,25 @@ function unlockHouseEpic(mobile, houseKeys, price) {
   });
 }
 
-// wallet top-up request (UTR ke saath) — admin approve karega
-function requestTopup({ mobile, amount, utr }) {
+// wallet top-up request (screenshot YA UTR ke saath) — admin approve karega
+// dono me se KAM-SE-KAM EK zaroori: screenshot (photo) ya UTR/reference number
+function requestTopup({ mobile, amount, utr, shot }) {
   const m = cleanMobile(mobile);
   const amt = Math.round(Number(amount));
   if (!m || !/^\d{10}$/.test(m)) throw new Error('पहले login करें।');
   if (!amt || amt < (config.VOTER_SEARCH ? config.VOTER_SEARCH.MIN_TOPUP : 10)) throw new Error('कम से कम ₹' + (config.VOTER_SEARCH ? config.VOTER_SEARCH.MIN_TOPUP : 10) + ' जोड़ें।');
   if (amt > 5000) throw new Error('एक बार में ₹5,000 से ज़्यादा नहीं।');
   const ref = String(utr || '').trim();
-  if (!/^[A-Za-z0-9\-]{4,24}$/.test(ref)) throw new Error('UPI का UTR/Reference नंबर डालें (12 अंक जैसा — payment app ke history me milta hai)।');
+  const pic = String(shot || '').trim();
+  // UTR NAHI hai to screenshot hone hi chahiye (aur Ulta bhi — khaali request na bane)
+  if (!ref && !pic) throw new Error('Payment के बाद स्क्रीनशॉट अपलोड करें या payment app का UTR/Reference नंबर डालें — दोनों में से कोई एक ज़रूरी है।');
+  if (ref && !/^[A-Za-z0-9\-]{4,24}$/.test(ref)) throw new Error('UTR/Reference नंबर सिर्फ अक्षर-अंक हो सकता है (12 अंक जैसा — payment app ke history me milta hai)।');
   return atomically((db) => {
     let u = db.users.find((x) => x.mobile === m);
     if (!u) { u = normalizeVoterUser({ mobile: m, pw: '', balance: 0 }); db.users.push(u); }
     if (!Array.isArray(db.walletTxns)) db.walletTxns = [];
-    // same UTR dubara na jama ho
-    if (db.walletTxns.some((t) => t.utr && t.utr.toLowerCase() === ref.toLowerCase())) {
+    // same UTR dubara na jama ho (sirf tab jab UTR diya gaya ho)
+    if (ref && db.walletTxns.some((t) => t.utr && t.utr.toLowerCase() === ref.toLowerCase())) {
       throw new Error('यह UTR पहले जमा हो चुका है — दूसरा payment भेजकर उसका UTR डालें।');
     }
     const txn = {
@@ -535,6 +539,7 @@ function requestTopup({ mobile, amount, utr }) {
       type: 'credit',
       amount: amt,
       utr: ref,
+      shot: pic,
       reason: 'वॉलेट रिचार्ज (UPI)',
       status: 'pending',
       createdAt: new Date().toISOString(),

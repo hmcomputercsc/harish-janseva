@@ -650,13 +650,18 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
   const pending = txns.filter((t) => t.status === 'pending' && t.type === 'credit');
   const history = txns.filter((t) => !(t.status === 'pending' && t.type === 'credit'));
 
+  const shotLink = (t) => t.shot
+    ? `<a href="/wallet/shot/${encodeURIComponent(t.shot)}" target="_blank" rel="noopener" style="color:var(--blue2); font-weight:700;">📷 फोटो देखें</a>`
+    : '';
+
   const pendingRows = pending.map((t) => `
     <tr>
       <td style="white-space:nowrap;">${new Date(t.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
       <td><b>${esc(t.mobile)}</b></td>
       <td><b style="color:var(--green)">₹${esc(String(t.amount))}</b></td>
-      <td><span style="font-family:monospace;">${esc(t.utr || '—')}</span></td>
+      <td>${t.utr ? `<span style="font-family:monospace;">${esc(t.utr)}</span>` : ''}${t.utr && t.shot ? '<br>' : ''}${shotLink(t)}${!t.utr && !t.shot ? '—' : ''}</td>
       <td style="white-space:nowrap;">
+        <a class="btn sm out" href="https://wa.me/91${esc(t.mobile)}" target="_blank" rel="noopener">WhatsApp</a>
         <form method="POST" action="/admin/wallet/decide/${esc(t.id)}" style="display:inline;">
           <input type="hidden" name="approve" value="1">
           <button class="btn sm" style="background:var(--green)" type="submit">✓ Approve — ₹${esc(String(t.amount))} जोड़ें</button>
@@ -674,7 +679,7 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
       <td>${esc(t.mobile)}</td>
       <td>${t.type === 'credit' ? '⬆️ जोड़' : '⬇️ कटौती'}</td>
       <td><b>₹${esc(String(t.amount))}</b></td>
-      <td>${esc(t.reason || '—')}${t.utr ? ` <small style="color:var(--muted)">(UTR ${esc(t.utr)})</small>` : ''}</td>
+      <td>${esc(t.reason || '—')}${t.utr ? ` <small style="color:var(--muted)">(UTR ${esc(t.utr)})</small>` : ''}${t.shot ? ` <a href="/wallet/shot/${encodeURIComponent(t.shot)}" target="_blank" rel="noopener" style="color:var(--blue2); font-weight:700;">📷 फोटो</a>` : ''}</td>
       <td>${t.status === 'pending' ? '⏳' : t.status === 'approved' ? '✅' : t.status === 'rejected' ? '❌' : '✔'}</td>
     </tr>`).join('');
 
@@ -696,7 +701,7 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
   <div class="admin-head">
     <div>
       <h1>💰 वॉलेट — मतदाता EPIC रिचार्ज</h1>
-      <small style="color:var(--muted)">ग्राहक UPI से पैसा भेजकर UTR जमा करता है — यहाँ जाँच कर Approve करें (बैलेंस में जुड़ जाएगा)। EPIC = ₹${esc(String(epicPrice))}/मकान। दुकान पर नकद आए तो नीचे "सीधा जोड़ें" से manual credit करें।</small>
+      <small style="color:var(--muted)">ग्राहक UPI QR स्कैन करके पैसा भेजता है, फिर <b>स्क्रीनशॉट अपलोड</b> या <b>UTR नंबर</b> जमा करता है — फोटो खोलकर जाँच करें और Approve करें (बैलेंस में जुड़ जाएगा)। EPIC = ₹${esc(String(epicPrice))}/मकान। दुकान पर नकद आए तो नीचे "सीधा जोड़ें" से manual credit करें।</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/admin">← Dashboard</a>
@@ -711,7 +716,7 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
     <h2>⏳ Pending recharge (${pending.length})</h2>
     ${pending.length ? `
     <div class="table-scroll"><table class="tbl">
-      <thead><tr><th>समय</th><th>मोबाइल</th><th>रकम</th><th>UTR/Reference</th><th></th></tr></thead>
+      <thead><tr><th>समय</th><th>मोबाइल</th><th>रकम</th><th>UTR / स्क्रीनशॉट</th><th></th></tr></thead>
       <tbody>${pendingRows}</tbody>
     </table></div>`
     : '<p style="color:var(--muted); font-size:13.5px; margin:0;">अभी कोई pending recharge नहीं है।</p>'}

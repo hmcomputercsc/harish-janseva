@@ -716,7 +716,7 @@ function serviceDetailPage(svc, session, settings) {
   const upiId = (settings && settings.upiId) || config.DEFAULT_UPI;
   const amt = feeAmount(svc);
   const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(config.BRAND.en.toUpperCase())}&am=${amt}&cu=INR&tn=${encodeURIComponent('HJS ' + svc.slug)}`;
-  const qrSrc = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=' + encodeURIComponent(upiUri);
+  const qrSrc = '/qr.png?amt=' + encodeURIComponent(amt) + '&tn=' + encodeURIComponent('HJS ' + svc.slug);
   const payBlock = session ? '' : `
           <div class="fg full pay-panel">
             <h3>${I.rupee} भुगतान करें — Payment</h3>
@@ -1628,7 +1628,7 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
         <td style="white-space:nowrap;">${new Date(t.createdAt).toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' })}</td>
         <td>${t.type === 'credit' ? '⬆️ जोड़' : '⬇️ कटौती'}</td>
         <td><b style="color:${t.type === 'credit' ? 'var(--green)' : '#b91c1c'};">₹${esc(String(t.amount))}</b></td>
-        <td>${esc(t.reason || '—')}${t.utr ? `<br><small style="color:var(--muted)">UTR: ${esc(t.utr)}</small>` : ''}</td>
+        <td>${esc(t.reason || '—')}${t.utr ? `<br><small style="color:var(--muted)">UTR: ${esc(t.utr)}</small>` : ''}${t.shot ? `<br><a href="/wallet/shot/${encodeURIComponent(t.shot)}" target="_blank" rel="noopener"><small>📷 स्क्रीनशॉट देखें</small></a>` : ''}</td>
         <td>${t.status === 'pending' ? '<span style="color:#b45309; font-weight:700;">⏳ एडमिन की अपेक्षा</span>'
              : t.status === 'approved' ? '<span style="color:var(--green); font-weight:700;">✅ जुड़ गया</span>'
              : t.status === 'rejected' ? '<span style="color:#b91c1c; font-weight:700;">❌ रद्द</span>'
@@ -1665,30 +1665,46 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
     </div>
 
     <div class="status-card">
-      <h2 style="font-size:18px; margin:0 0 6px; color:var(--blue);">➕ पैसा जोड़ें (UPI)</h2>
+      <h2 style="font-size:18px; margin:0 0 6px; color:var(--blue);">➕ पैसा जोड़ें (Add Wallet)</h2>
       <ol style="font-size:14px; color:var(--muted); margin:0 0 12px; padding-left:20px;">
-        <li>नीचे रकम चुनें → <b>UPI से भेजें</b> (GPay/PhonePe/Paytm)</li>
-        <li>भेजने के बाद payment app के history में मिला <b>UTR/Reference नंबर</b> नीचे डालें</li>
+        <li>नीचे रकम चुनें → <b>QR स्कैन करके</b> UPI से भेजें (GPay/PhonePe/Paytm)</li>
+        <li>भेजने के बाद <b>स्क्रीनशॉट अपलोड करके</b> या <b>UTR/Reference नंबर</b> डालकर नीचे से जमा करें</li>
         <li>एडमिन जाँच कर वॉलेट में जोड़ देगा (कुछ मिनट में)</li>
       </ol>
-      <div style="text-align:center; background:#eff6ff; border:1.5px dashed #93c5fd; border-radius:12px; padding:12px; margin-bottom:12px;">
-        <div style="font-size:13px; color:var(--muted);">UPI ID (इसी पर भेजना है)</div>
-        <div style="font-size:19px; font-weight:800; font-family:monospace; color:var(--blue);">${esc(upiId || config.DEFAULT_UPI)}</div>
-        <div style="font-size:13px; color:var(--muted); margin-top:2px;">या WhatsApp (${esc(config.PHONE_DISPLAY)}) पर स्क्रीनशॉट भेज दें</div>
-      </div>
-      <label style="font-weight:700;">रकम चुनें</label>
+
+      <label style="font-weight:700;">1️⃣ रकम चुनें</label>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;">
-        ${[10, 20, 50, 100, 200].map((v) => `<button type="button" class="btn sm out js-amt" data-amt="${v}" style="margin:0;">₹${v}</button>`).join('')}
+        ${[10, 20, 50, 100, 200, 500].map((v) => `<button type="button" class="btn sm out js-amt" data-amt="${v}" style="margin:0;">₹${v}</button>`).join('')}
       </div>
-      <form method="POST" action="/wallet/topup">
+
+      <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap; background:#eff6ff; border:1.5px dashed #93c5fd; border-radius:12px; padding:12px; margin-bottom:12px;">
+        <div class="upi-qr" style="width:150px; height:150px;"><img id="upiqr" src="/qr.png?amt=50&tn=${encodeURIComponent('Wallet Recharge ' + user.mobile)}" alt="UPI QR — रकम चुनने पर बदलेगा"></div>
+        <div style="flex:1; min-width:180px;">
+          <div style="font-size:13px; color:var(--muted);">QR इसी रकम का बनेगा — स्कैन करके सीधे भेजें:</div>
+          <div style="font-size:17px; font-weight:800; font-family:monospace; color:var(--blue); margin:4px 0;">${esc(upiId || config.DEFAULT_UPI)}</div>
+          <a id="paylink" class="btn sm green" style="width:100%; justify-content:center; display:none;" href="#" rel="noopener">📲 UPI ऐप में खोलें</a>
+          <small style="display:block; color:var(--muted); margin-top:6px; font-size:12px;">मोबाइल पर बटन GPay/PhonePe खोल देगा। कंप्यूटर पर QR स्कैन करें।</small>
+        </div>
+      </div>
+
+      <label style="font-weight:700;">2️⃣ भुगतान के बाद जमा करें <i style="color:var(--muted); font-weight:500;">— स्क्रीनशॉट <b>या</b> UTR, कोई एक ज़रूरी</i></label>
+      <form method="POST" action="/wallet/topup" enctype="multipart/form-data" id="topupForm" style="margin-top:6px;">
+        <input type="hidden" name="amount" id="amtHidden" value="50">
         <label>रकम (₹)</label>
-        <input type="number" id="amt" name="amount" min="${config.VOTER_SEARCH.MIN_TOPUP}" max="5000" required placeholder="जैसे: 50" style="font-size:17px; padding:10px; margin:6px 0;">
-        <label>UTR / Reference नंबर</label>
-        <input type="text" name="utr" required maxlength="24" placeholder="payment app history में मिलेगा (12 अंक जैसा)" style="font-size:15px; padding:10px; margin:6px 0;">
-        <button class="btn" type="submit" style="width:100%; justify-content:center; margin-top:8px;">✅ UTR जमा करें — एडमिन जोड़ेगा</button>
+        <input type="number" id="amt" name="amountShown" min="${config.VOTER_SEARCH.MIN_TOPUP}" max="5000" value="50" required placeholder="जैसे: 50" style="font-size:17px; padding:10px; margin:6px 0;">
+        <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:12px; padding:10px 12px; margin:8px 0;">
+          <label style="font-weight:700; color:#166534;">📷 तरीका A — स्क्रीनशॉट अपलोड करें</label>
+          <input type="file" name="shot" id="shotIn" accept="image/*,.pdf" class="file-in" style="margin-top:6px;">
+          <small style="display:block; color:var(--muted); font-size:12px; margin-top:4px;">Payment का screenshot — जिसमें रकम और UPI ID साफ दिखे (JPG/PNG/PDF, 3 MB तक)।</small>
+        </div>
+        <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:12px; padding:10px 12px; margin:8px 0;">
+          <label style="font-weight:700; color:#1d4ed8;">🔢 तरीका B — UTR / Reference नंबर डालें</label>
+          <input type="text" name="utr" id="utrIn" maxlength="24" placeholder="payment app history में मिलेगा (12 अंक जैसा)" style="font-size:15px; padding:10px; margin-top:6px;">
+          <small style="display:block; color:var(--muted); font-size:12px; margin-top:4px;">GPay/PhonePe/Paytm → payment history → वही payment खोलें → UTR/Reference नंबर कॉपी करें।</small>
+        </div>
+        <button class="btn" type="submit" style="width:100%; justify-content:center; margin-top:8px;">✅ जमा करें — एडमिन जाँच कर वॉलेट में जोड़ेगा</button>
+        <small id="topupWarn" style="display:none; color:#b91c1c; font-weight:700; margin-top:6px;">⚠️ स्क्रीनशॉट अपलोड करें <b>या</b> UTR नंबर डालें — दोनों में से कोई एक ज़रूरी है।</small>
       </form>
-      <a id="paylink" class="btn" style="width:100%; justify-content:center; margin-top:10px; background:var(--green); display:none;" href="#" rel="noopener">📲 अभी UPI से भेजें</a>
-      <small style="display:block; text-align:center; color:var(--muted); margin-top:6px; font-size:12px;">मोबाइल पर यह बटन GPay/PhonePe खोल देगा। कंप्यूटर पर UPI ID को अपने app में डालें।</small>
     </div>
   </div>
 
@@ -1704,19 +1720,37 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
 <script>
 (function(){
   var upi = ${JSON.stringify(upiId || config.DEFAULT_UPI)};
+  var mob = ${JSON.stringify(user.mobile)};
   var amt = document.getElementById('amt');
+  var amtH = document.getElementById('amtHidden');
+  var qr = document.getElementById('upiqr');
   var link = document.getElementById('paylink');
+  var shot = document.getElementById('shotIn');
+  var utr = document.getElementById('utrIn');
+  var warn = document.getElementById('topupWarn');
+  var form = document.getElementById('topupForm');
+  var t;
   function upd(){
-    var a = parseInt((amt && amt.value) || 0, 10);
+    var a = parseInt((amt && amt.value) || 0, 10) || 0;
+    amtH.value = a;
     if (a > 0) {
-      link.href = 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent('हर्षिश जन सेवा') + '&am=' + a + '&cu=INR&tn=' + encodeURIComponent('Wallet Recharge');
+      var uri = 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent('हर्षिश जन सेवा') + '&am=' + a + '&cu=INR&tn=' + encodeURIComponent('Wallet Recharge ' + mob);
+      link.href = uri;
       link.style.display = 'flex';
+      if (qr) { clearTimeout(t); t = setTimeout(function(){ qr.src = '/qr.png?amt=' + a + '&tn=' + encodeURIComponent('Wallet Recharge ' + mob) + '&v=' + Date.now(); }, 350); }
     } else link.style.display = 'none';
   }
   document.querySelectorAll('.js-amt').forEach(function(b){
     b.addEventListener('click', function(){ amt.value = b.getAttribute('data-amt'); upd(); });
   });
   amt.addEventListener('input', upd);
+  form.addEventListener('submit', function(ev){
+    var hasShot = shot && shot.files && shot.files.length > 0;
+    var hasUtr = utr && utr.value.trim().length > 0;
+    if (!hasShot && !hasUtr) { ev.preventDefault(); warn.style.display = 'block'; }
+    else warn.style.display = 'none';
+  });
+  upd();
 })();
 </script>`;
   return layout('मेरा वॉलेट', body, 'voterlist');

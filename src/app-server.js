@@ -10,6 +10,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const QRCode = require('qrcode');
 const config = require('./config');
 const { services, commonFields, addressFields } = require('./services');
 const voters = require('./voters');
@@ -389,16 +390,67 @@ app.get('/wallet', wrap(async (req, res) => {
   }));
 }));
 
-app.post('/wallet/topup', wrap(async (req, res) => {
-  const vs = getVoterSession(req);
-  if (!vs) return res.redirect(voterLoginRedirect('/wallet'));
-  const amount = Number(req.body.amount);
-  const utr = (req.body.utr || '').toString().trim();
+// wallet top-up form: screenshot (photo) YA UTR — dono optional, par kam-se-kam ek zaroori
+const uploadShot = multer({
+  storage: multer.memoryStorage(), // dono modes me buffer — storage.putFile khud disk/blob par daalta hai
+  limits: { fileSize: 3 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (/^\.(jpe?g|png|webp|pdf|heic)$/i.test(path.extname(file.originalname))) cb(null, true);
+    else cb(new Error('स्क्रीनशॉट के लिए सिर्फ फोटो (JPG/PNG) या PDF चलेगा।'));
+  },
+});
+
+app.post('/wallet/topup', (req, res) => {
+  uploadShot.single('shot')(req, res, (err) => {
+    if (err) return res.redirect('/wallet?err=' + encodeURIComponent((err && err.code === 'LIMIT_FILE_SIZE') ? 'फाइल 3 MB से बड़ी है — फोटो छोटी करके भेजें।' : ((err && err.message) || 'अपलोड नहीं हुआ।')));
+    Promise.resolve((async () => {
+      const vs = getVoterSession(req);
+      if (!vs) return res.redirect(voterLoginRedirect('/wallet'));
+      const amount = Number(req.body.amount);
+      const utr = (req.body.utr || '').toString().trim();
+      // payment screenshot: Vercel par blob par, local par disk par save karo
+      let shot = '';
+      if (req.file) {
+        const ext = (path.extname(req.file.originalname).toLowerCase().match(/^\.(jpe?g|png|webp|pdf|heic)$/i) || ['.jpg'])[0];
+        const fname = 'wshot-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + ext;
+        await storage.putFile(fname, req.file.buffer, req.file.mimetype || 'image/jpeg');
+        shot = fname;
+      }
+      try {
+        await db.requestTopup({ mobile: vs.user, amount, utr, shot });
+        return res.redirect('/wallet?msg=' + encodeURIComponent('रिक्वेस्ट मिल गई — एडमिन जाँच कर वॉलेट में ₹' + Math.round(amount) + ' जोड़ देगा (कुछ मिनट में)।'));
+      } catch (e) {
+        return res.redirect('/wallet?err=' + encodeURIComponent((e && e.message) || 'रिक्वेस्ट नहीं बन सकी।'));
+      }
+    })()).catch((e) => {
+      console.error('topup failed:', e);
+      res.redirect('/wallet?err=' + encodeURIComponent('रिक्वेस्ट नहीं बन सकी — दोबारा कोशिश करें या WhatsApp करें।'));
+    });
+  });
+});
+
+// voter apna payment screenshot dekh sake — sirf APNA hi (admin sab dekh sakta hai /uploads se bhi)
+app.get('/wallet/shot/:name', wrap(async (req, res) => {
+  const name = path.basename(String(req.params.name || ''));
+  if (!name || !/^wshot-/.test(name)) return res.status(404).send('no file');
+  const s = await getSession(req);
+  const isAdmin = Boolean(s && s.role === 'admin');
+  if (!isAdmin) {
+    const vs = getVoterSession(req);
+    if (!vs) return res.redirect(voterLoginRedirect('/wallet'));
+    const own = await db.listWalletTxns({ mobile: vs.user, limit: 500 });
+    if (!own.some((t) => t.shot === name)) return res.status(403).send(views.errorPage('यह स्क्रीनशॉट आपका नहीं है।', '/wallet'));
+  }
+  const ext = name.toLowerCase().split('.').pop();
+  const type = ext === 'pdf' ? 'application/pdf' : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
   try {
-    await db.requestTopup({ mobile: vs.user, amount, utr });
-    return res.redirect('/wallet?msg=' + encodeURIComponent('UTR मिल गया — एडमिन जाँच कर वॉलेट में ₹' + Math.round(amount) + ' जोड़ देगा।'));
+    const buf = await storage.getFile(name);
+    if (!buf) return res.status(404).send('no file');
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Disposition', 'inline; filename="' + name.replace(/["\\]/g, '') + '"');
+    res.send(buf);
   } catch (e) {
-    return res.redirect('/wallet?err=' + encodeURIComponent((e && e.message) || 'रिक्वेस्ट नहीं बन सकी।'));
+    res.status(404).send('no file');
   }
 }));
 
@@ -551,6 +603,20 @@ app.get('/forms/selfdeclaration-hindi.pdf', (req, res) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, storage: storage.isBlob() ? 'blob' : 'fs' }));
+
+// ---------- UPI QR generator (PNG) ----------
+// /qr.png?amt=50&tn=Wallet%20Recharge — UPI ID hamesha settings se (koi arbitrary ID encode nahi hogi).
+// Wallet page + service detail page dono yahi use karte hain — bina internet QR API ke bhi chalega.
+app.get('/qr.png', wrap(async (req, res) => {
+  const settings = await db.getSettings();
+  const amt = Math.min(100000, Math.max(1, Math.round(Number(req.query.amt) || 0))) || 10;
+  const tn = String(req.query.tn || '').replace(/["'&<>]/g, '').slice(0, 60) || 'Payment';
+  const uri = `upi://pay?pa=${encodeURIComponent(settings.upiId)}&pn=${encodeURIComponent(config.BRAND.en.toUpperCase())}&am=${amt}&cu=INR&tn=${encodeURIComponent(tn)}`;
+  const png = await QRCode.toBuffer(uri, { width: 360, margin: 2, errorCorrectionLevel: 'M' });
+  res.setHeader('Content-Type', 'image/png');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(png);
+}));
 
 // ---------- apply (multipart) ----------
 const fieldDefs = [...commonFields, ...addressFields];
