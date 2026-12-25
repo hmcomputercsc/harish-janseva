@@ -427,6 +427,8 @@ function normalizeVoterUser(u) {
   if (typeof u.freeUsed !== 'boolean') u.freeUsed = false;
   if (!Array.isArray(u.unlocked)) u.unlocked = [];
   if (!Array.isArray(u.searches)) u.searches = [];
+  // agent ke liye: din-wise free search counter (har din reset)
+  if (!u.daily || typeof u.daily !== 'object') u.daily = { date: '', count: 0 };
   if (!u.createdAt) u.createdAt = new Date().toISOString();
   return u;
 }
@@ -462,19 +464,69 @@ async function findVoter(mobile) {
   return db.users.find((x) => x.mobile === m) || null;
 }
 
-// search history + pehli free search mark
+// ye mobile active AGENT ka hai? (db.agents me ho + block na ho)
+async function isAgentMobile(mobile) {
+  const m = cleanMobile(mobile);
+  if (!m) return false;
+  const db = await load();
+  return db.agents.some((a) => a.username === m && a.active);
+}
+
+// voter search ka plan (rate) — agent vs normal user
+// returns: { isAgent, price, freeLeftToday, freeUsedToday, todayCount, freeUsed (sirf normal user) }
+async function voterPlan(mobile) {
+  const m = cleanMobile(mobile);
+  const db = await load();
+  const agent = m && db.agents.find((a) => a.username === m && a.active);
+  if (agent) {
+    const u = db.users.find((x) => x.mobile === m);
+    const daily = u && u.daily && u.daily.date === new Date().toDateString() ? Number(u.daily.count) || 0 : 0;
+    const freePerDay = (config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5;
+    return {
+      isAgent: true,
+      price: (config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.EPIC_PRICE) || 5,
+      freePerDay,
+      todayCount: daily,
+      freeLeftToday: Math.max(0, freePerDay - daily),
+    };
+  }
+  const u = db.users.find((x) => x.mobile === m);
+  return {
+    isAgent: false,
+    price: (config.VOTER_SEARCH && config.VOTER_SEARCH.EPIC_PRICE) || 10,
+    freePerDay: 0,
+    todayCount: 0,
+    freeLeftToday: 0,
+    freeUsed: u ? Boolean(u.freeUsed) : false,
+  };
+}
+
+// search history + free search mark (agent: din me 5 free; normal: pehli 1 free)
+// houseKeys = is search me mile makan numbers — free search me ye unlock ho jayenge
 function recordVoterSearch(mobile, houseKeys) {
   const m = cleanMobile(mobile);
   if (!m) return;
   return atomically((db) => {
     const u = db.users.find((x) => x.mobile === m);
     if (!u) return null;
-    u.freeUsed = true;
+    normalizeVoterUser(u);
     const keys = (houseKeys || []).filter(Boolean).map(String);
-    if (keys.length) {
+    const isAgent = db.agents.some((a) => a.username === m && a.active);
+    const today = new Date().toDateString();
+    if (!u.daily || u.daily.date !== today) u.daily = { date: today, count: 0 };
+    u.daily.count = (Number(u.daily.count) || 0) + 1;
+    let free = false;
+    if (isAgent) {
+      const freePerDay = (config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5;
+      free = u.daily.count <= freePerDay; // is search din ki free quota me aayi?
+    } else {
+      free = !u.freeUsed; // pehli search free
+    }
+    if (free) {
       keys.forEach((k) => { if (!u.unlocked.includes(k)) u.unlocked.push(k); });
     }
-    u.searches.push({ t: new Date().toISOString(), h: keys[0] || '' });
+    if (!isAgent) u.freeUsed = true;
+    u.searches.push({ t: new Date().toISOString(), h: keys[0] || '', free: free ? 1 : 0 });
     if (u.searches.length > 50) u.searches = u.searches.slice(-50);
     return u;
   });
@@ -636,6 +688,8 @@ module.exports = {
   // voter users + wallet
   findOrCreateVoter,
   findVoter,
+  isAgentMobile,
+  voterPlan,
   recordVoterSearch,
   unlockHouseEpic,
   requestTopup,

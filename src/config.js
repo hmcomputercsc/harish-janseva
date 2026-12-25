@@ -56,6 +56,17 @@ module.exports = {
     // OTP/passkey nahi — simple login: mobile + 6-ank ka password (kuch bhi)
   },
 
+  // ---------- AGENT pricing (मतदाता सूची) ----------
+  // Agent (db.agents wale — active) ko voter search me:
+  //  - din me 5 searches FREE (har din reset, EPIC samet)
+  //  - uske baad sirf ₹5 per naya makan (normal user ₹10 deta hai)
+  // Agent ki pehchan = uska agent username (10-ank mobile) hi voter login ka
+  // mobile hoga — same number se login karte hi agent rate lag jayega.
+  AGENT_VOTER_SEARCH: {
+    FREE_PER_DAY: 5,      // din me 5 searches mufat
+    EPIC_PRICE: 5,        // uske baad ₹5 per naya makan
+  },
+
   // ---------- Storage ----------
   DATA_DIR: path.join(__dirname, 'data'),
   UPLOAD_DIR: path.join(__dirname, 'data', 'uploads'),

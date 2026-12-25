@@ -1312,6 +1312,7 @@ function voterHubPage({ vsStats = {}, gpStats = {} }) {
         <li><span class="ck">${I.check}</span><span><b>पहली खोज पूरी तरह निःशुल्क</b> — वोटर ID नंबर (EPIC) समेत</span></li>
         <li><span class="ck">${I.check}</span><span>उसके बाद हर नए मकान का EPIC नंबर <b>₹${esc(String(config.VOTER_SEARCH.EPIC_PRICE))}</b> (वॉलेट से)</span></li>
         <li><span class="ck">${I.check}</span><span>एक बार ₹10 देकर खोला मकान <b>हमेशा के लिए खुला</b> रहता है</span></li>
+        <li><span class="ck">${I.check}</span><span>⭐ <b>एजेंटों के लिए</b>: दिन में <b>${esc(String((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5))} खोजें मुफ़्त</b> — उसके बाद सिर्फ ₹${esc(String((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.EPIC_PRICE) || 5))}/मकान (एजेंट मोबाइल से लॉगिन करें)</span></li>
       </ul>
       <a class="btn" style="width:100%; justify-content:center; font-size:16px;" href="/vidhan-sabha">🔍 विधान सभा सूची खोजें</a>
       <small style="display:block; text-align:center; color:var(--muted); margin-top:8px;">EPIC नंबर नहीं चाहिए? नाम/पता/आयु वैसे ही मुफ़्त दिखती है।</small>
@@ -1374,6 +1375,7 @@ function voterLoginPage({ err = '', msg = '', back = '/vidhan-sabha' } = {}) {
       <small style="display:block; color:var(--muted); margin-bottom:14px;">
         🆕 नया उपयोगकर्ता? बस अपना मोबाइल + नया पासवर्ड बनाकर भेज दें — <b>खाता अपने आप बन जाएगा</b>।
         पहली खोज निःशुल्क मिलेगी।
+        ${config.AGENT_VOTER_SEARCH ? '<br>⭐ <b>एजेंट</b> अपना वही एजेंट मोबाइल + पासवर्ड डालें — दिन में ' + ((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5) + ' मुफ़्त खोजें और ₹' + ((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.EPIC_PRICE) || 5) + '/मकान रेट अपने आप मिलेगा।' : ''}
       </small>
       <button class="btn" type="submit" style="width:100%; justify-content:center; font-size:17px;">लॉगिन / खाता बनाएँ</button>
     </form>
@@ -1439,12 +1441,16 @@ function groupTablesHtml(groups, { showEpic, kind = 'vs' }) {
   }).join('');
 }
 
-// ---------- विधान सभा search (login + 1 free + ₹10 EPIC) ----------
+// ---------- विधान सभा search (login + free quota + ₹10/₹5 EPIC) ----------
 function vsSearchPage({ q = {}, results = null, matchType = '', searched = false, source = '', stats = {},
-                        user = null, isAdmin = false, unlockedNow = false } = {}) {
+                        user = null, isAdmin = false, unlockedNow = false, plan = null } = {}) {
   const house = q.house || '';
-  const price = config.VOTER_SEARCH.EPIC_PRICE;
-  const freeUsed = user ? Boolean(user.freeUsed) : true;
+  const isAgent = Boolean(plan && plan.isAgent);
+  const price = (plan && plan.price) || config.VOTER_SEARCH.EPIC_PRICE;
+  const freePerDay = (plan && plan.freePerDay) || 0;
+  const freeLeftToday = (plan && plan.freeLeftToday) || 0;
+  // free bachta hai? — agent: aaj ka quota | normal user: pehli 1
+  const freeBaki = isAdmin ? true : (isAgent ? freeLeftToday > 0 : Boolean(user && !user.freeUsed));
   const balance = user ? Number(user.balance) || 0 : 0;
 
   // kis makan par lock lagana hai?
@@ -1452,8 +1458,8 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
   let lockedKeys = [];
   if (searched && results && results.length && !isAdmin) {
     const keys = Array.from(new Set(results.map((r) => String(r.hk || '')).filter(Boolean)));
-    lockedKeys = keys.filter((k) => !(user.unlocked || []).includes(k));
-    showEpic = !freeUsed || lockedKeys.length === 0;
+    lockedKeys = keys.filter((k) => !((user && user.unlocked) || []).includes(k));
+    showEpic = freeBaki || lockedKeys.length === 0;
   }
 
   const topBar = `
@@ -1461,9 +1467,13 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
     <div>
       ${isAdmin
         ? '<span class="pill" style="background:#e0e7ff; color:#3730a3; font-weight:700; padding:4px 12px; border-radius:99px;">👑 एडमिन व्यू — सब खुला (कोई चार्ज नहीं)</span>'
-        : `<span class="pill" style="background:#e0e7ff; color:#3730a3; font-weight:700; padding:4px 12px; border-radius:99px;">👤 ${esc(user ? user.mobile : '')}</span>
+        : `<span class="pill" style="background:${isAgent ? '#fef9c3; color:#854d0e' : '#e0e7ff; color:#3730a3'}; font-weight:700; padding:4px 12px; border-radius:99px;">${isAgent ? '⭐ एजेंट — ' : '👤 '}${esc(user ? user.mobile : '')}</span>
            <span class="pill" style="background:${balance >= price ? '#dcfce7' : '#fef3c7'}; color:${balance >= price ? '#166534' : '#92400e'}; font-weight:700; padding:4px 12px; border-radius:99px;">💰 वॉलेट ₹${balance}</span>
-           ${freeUsed ? '' : '<span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; padding:4px 12px; border-radius:99px; margin-left:6px;">🎁 आपकी पहली खोज निःशुल्क बाकी है</span>'}`}
+           ${isAgent
+             ? (freeLeftToday > 0
+                ? `<span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; padding:4px 12px; border-radius:99px; margin-left:6px;">🎁 आज की ${freeLeftToday} मुफ़्त खोजें बाकी (कुल ${freePerDay}/दिन)</span>`
+                : `<span class="pill" style="background:#fef3c7; color:#92400e; font-weight:700; padding:4px 12px; border-radius:99px; margin-left:6px;">आज की ${freePerDay} मुफ़्त खोजें पूरी — अब ₹${price}/नया मकान</span>`)
+             : (freeBaki ? '<span class="pill" style="background:#dcfce7; color:#166534; font-weight:700; padding:4px 12px; border-radius:99px; margin-left:6px;">🎁 आपकी पहली खोज निःशुल्क बाकी है</span>' : '')}`}
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       ${isAdmin ? '' : `<a class="btn sm out" href="/wallet">💰 वॉलेट</a>`}
@@ -1477,7 +1487,7 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
     const unlockHtml = (!showEpic && !isAdmin) ? `
       <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:12px; padding:14px; margin-top:12px; text-align:center;">
         <b style="font-size:16px;">वोटर ID नंबर (EPIC) देखने के लिए ₹${price} — वॉलेट से कटेगा</b>
-        <p style="color:var(--muted); font-size:13px; margin:6px 0 12px;">एक बार भुगतान के बाद यह मकान नंबर (सब उप-नंबर समेत) आपके खाते में <b>हमेशा के लिए खुला</b> रहेगा — दोबारा ₹10 नहीं लगेगा।</p>
+        <p style="color:var(--muted); font-size:13px; margin:6px 0 12px;">एक बार भुगतान के बाद यह मकान नंबर (सब उप-नंबर समेत) आपके खाते में <b>हमेशा के लिए खुला</b> रहेगा — दोबारा ₹${price} नहीं लगेगा।</p>
         ${balance >= price
           ? `<form method="POST" action="/vidhan-sabha/unlock" style="display:inline-block;">
                <input type="hidden" name="house" value="${esc(house)}">
@@ -1514,7 +1524,7 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
         </ul>
       </div>
     </div>`;
-  } else if (searched && !freeUsed) {
+  } else if (searched && false) {
     // no results — free search kharch NAHI hui (results khali the)
   }
 
@@ -1522,7 +1532,9 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
 <section class="hero" style="padding:32px 0 36px;"><div class="wrap">
   <h1 style="font-size:28px;">🏛️ विधान सभा मतदाता सूची 2027 — मकान नंबर से</h1>
   <p>बघरा + पीरबड मजरा बघरा + बघरा पूर्वी — सभी अनुभाग। <b>${esc(String(stats.total || 0))} मतदाता • ${esc(String(stats.households || 0))} मकान नंबर।</b>
-  पहली खोज निःशुल्क (EPIC समेत) — बाद में हर नए मकान का EPIC ₹${price}।</p>
+  ${isAgent
+    ? `⭐ एजेंट रेट: <b>दिन में ${freePerDay} खोजें मुफ़्त</b> (EPIC समेत) — उसके बाद हर नए मकान का EPIC सिर्फ <b>₹${price}</b>।`
+    : `पहली खोज निःशुल्क (EPIC समेत) — बाद में हर नए मकान का EPIC ₹${price}।`}</p>
 </div></section>
 
 <section><div class="wrap">
@@ -1546,8 +1558,8 @@ function vsSearchPage({ q = {}, results = null, matchType = '', searched = false
 <section style="background:#fff; border-top:1px solid var(--line);"><div class="wrap">
   <div class="sec-h"><h2>समझें — कैसे चलता है</h2></div>
   <div class="steps">
-    <div class="step"><div class="no">1</div><h3>पहली खोज निःशुल्क</h3><p>खाता बनाते ही पहली खोज पूरी निःशुल्क — वोटर ID नंबर समेत। नाम/पता हर खोज में मुफ़्त दिखता है।</p></div>
-    <div class="step"><div class="no">2</div><h3>₹${price} — EPIC खोलें</h3><p>बाद की खोजों में EPIC नंबर ₹${price}/मकान है — वॉलेट से कटता है। खुला मकान फिर हमेशा खुला।</p></div>
+    <div class="step"><div class="no">1</div><h3>${isAgent ? `एजेंट — दिन में ${freePerDay} मुफ़्त` : 'पहली खोज निःशुल्क'}</h3><p>${isAgent ? `हर दिन पहली ${freePerDay} खोजें पूरी निःशुल्क — वोटर ID नंबर समेत। अगली रात 12 बजे नए सिरे से मिलेंगी।` : 'खाता बनाते ही पहली खोज पूरी निःशुल्क — वोटर ID नंबर समेत। नाम/पता हर खोज में मुफ़्त दिखता है।'}</p></div>
+    <div class="step"><div class="no">2</div><h3>₹${price} — EPIC खोलें</h3><p>बाद की खोजों में EPIC नंबर ₹${price}/मकान है${isAgent ? ' (एजेंट रेट)' : ''} — वॉलेट से कटता है। खुला मकान फिर हमेशा खुला।</p></div>
     <div class="step"><div class="no">3</div><h3>ग्राम पंचायत सूची मुफ़्त</h3><p>प्रधान वाली (ग्राम पंचायत बघरा) सूची में EPIC भी निःशुल्क — <a href="/gram-panchayat" style="color:var(--blue)">वहाँ खोजें</a>।</p></div>
   </div>
 </div></section>`;
@@ -1617,8 +1629,11 @@ function gpSearchPage({ q = {}, results = null, matchType = '', searched = false
 }
 
 // ---------- wallet (voter user) ----------
-function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 } = {}) {
-  const price = config.VOTER_SEARCH.EPIC_PRICE;
+function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0, plan = null } = {}) {
+  const isAgent = Boolean(plan && plan.isAgent);
+  const price = (plan && plan.price) || config.VOTER_SEARCH.EPIC_PRICE;
+  const freePerDay = (plan && plan.freePerDay) || 0;
+  const freeLeftToday = (plan && plan.freeLeftToday) || 0;
   const balance = Number(user.balance) || 0;
   const upiEnc = encodeURIComponent(upiId || config.DEFAULT_UPI);
   const nameEnc = encodeURIComponent('हर्षिश जन सेवा');
@@ -1637,8 +1652,10 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
 
   const body = `
 <section class="hero" style="padding:30px 0 34px;"><div class="wrap">
-  <h1 style="font-size:28px;">💰 मेरा वॉलेट</h1>
-  <p>EPIC नंबर खोलने (${price} रुपये/मकान) के लिए यहाँ पैसा रखें। UPI से भेजें, UTR नंबर डालें — एडमिन जाँच कर वॉलेट में जोड़ देगा।</p>
+  <h1 style="font-size:28px;">💰 मेरा वॉलेट${isAgent ? ' <span class="pill" style="background:#fef9c3; color:#854d0e; font-weight:700; font-size:14px; padding:4px 12px; border-radius:99px; vertical-align:middle;">⭐ एजेंट खाता</span>' : ''}</h1>
+  <p>${isAgent
+    ? `⭐ एजेंट रेट चालू है: दिन में <b>${freePerDay} खोजें मुफ़्त</b> (EPIC समेत) — उसके बाद सिर्फ <b>₹${price}/नया मकान</b>। EPIC खोलने का पैसा वॉलेट से कटेगा — नीचे से जोड़ें।`
+    : `EPIC नंबर खोलने (${price} रुपये/मकान) के लिए यहाँ पैसा रखें। UPI से भेजें, UTR नंबर डालें — एडमिन जाँच कर वॉलेट में जोड़ देगा।`}</p>
 </div></section>
 
 <section><div class="wrap">
@@ -1660,7 +1677,9 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
         <a class="btn out sm" href="/voter-logout">बाहर</a>
       </div>
       <div style="border-top:1px solid var(--line); margin-top:14px; padding-top:10px; font-size:13px; color:var(--muted);">
-        🎁 पहली खोज: <b>${user.freeUsed ? 'इस्तेमाल हो चुकी' : 'निःशुल्क बाकी है (EPIC समेत)'}</b>
+        ${isAgent
+          ? `⭐ एजेंट मुफ़्त खोजें (आज): <b>${freeLeftToday} / ${freePerDay} बाकी</b>${freeLeftToday === 0 ? ' — अब ₹' + price + '/नया मकान वॉलेट से' : ''}`
+          : `🎁 पहली खोज: <b>${user.freeUsed ? 'इस्तेमाल हो चुकी' : 'निःशुल्क बाकी है (EPIC समेत)'}</b>`}
       </div>
     </div>
 
@@ -1712,7 +1731,7 @@ function walletPage({ user, txns = [], upiId = '', msg = '', err = '', need = 0 
     <h2 style="font-size:18px; margin:0 0 10px;">📜 वॉलेट इतिहास</h2>
     <div class="table-scroll"><table class="tbl">
       <thead><tr><th>तिथि</th><th>प्रकार</th><th>रकम</th><th>कारण</th><th>स्थिति</th></tr></thead>
-      <tbody>${txnRows || '<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--muted);">अभी कुछ नहीं — पहली बार ₹10 जोड़कर EPIC खोलें।</td></tr>'}</tbody>
+      <tbody>${txnRows || `<tr><td colspan="5" style="text-align:center; padding:20px; color:var(--muted);">अभी कुछ नहीं — पहली बार ₹${price} जोड़कर EPIC खोलें।</td></tr>`}</tbody>
     </table></div>
   </div>
 </div></section>

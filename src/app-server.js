@@ -150,7 +150,8 @@ const requireLogin = wrap(async (req, res, next) => {
 });
 function setSessionCookie(req, res, token) {
   const secure = (req.secure || IS_VERCEL) ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${WEEK / 1000}`);
+  // append (setHeader nahi) — agent login par session + voter cookie DONO lagte hain
+  res.append('Set-Cookie', `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${WEEK / 1000}`);
 }
 
 // ---------- login routes ----------
@@ -177,6 +178,13 @@ app.post('/login', wrap(async (req, res) => {
   const ag = await db.findAgent(username);
   if (ag && ag.active && ag.password === password) {
     setSessionCookie(req, res, makeToken(username, 'agent'));
+    // agent ko voter search me bhi turant access — uska mobile hi voter account
+    // bana do (uske agent password se) taaki alag registration na karni pade.
+    // Agent rate (din me 5 free + ₹5/EPIC) mobile match hone par apne aap lagega.
+    try {
+      const v = await db.findOrCreateVoter(ag.username, password);
+      setVoterCookie(req, res, makeVoterToken(v.user.mobile));
+    } catch (e) { /* password 4-8 ank na ho to voter account skip — baad me voter-login se ban jayega */ }
     return res.redirect('/agent');
   }
   res.send(adminViews.loginPage('गलत username या password! फिर से try करें।'));
@@ -325,7 +333,8 @@ function getVoterSession(req) {
 
 function setVoterCookie(req, res, token) {
   const secure = (req.secure || IS_VERCEL) ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${VCOOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${VOTER_DAYS * 86400}`);
+  // append (setHeader nahi) — agent login par session + voter cookie DONO lagte hain
+  res.append('Set-Cookie', `${VCOOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secure}; Max-Age=${VOTER_DAYS * 86400}`);
 }
 
 // VS list par: admin login ho to sab khula (dukan ke counter par owner khud nikalega);
@@ -379,11 +388,15 @@ app.get('/wallet', wrap(async (req, res) => {
   const vs = getVoterSession(req);
   const user = vs ? await db.findVoter(vs.user) : null;
   if (!user) return res.redirect(voterLoginRedirect('/wallet'));
-  const settings = await db.getSettings();
-  const txns = await db.listWalletTxns({ mobile: user.mobile, limit: 50 });
+  const [settings, txns, plan] = await Promise.all([
+    db.getSettings(),
+    db.listWalletTxns({ mobile: user.mobile, limit: 50 }),
+    db.voterPlan(user.mobile),
+  ]);
   res.send(views.walletPage({
     user, txns,
     upiId: settings.upiId,
+    plan: { isAgent: plan.isAgent, price: plan.price, freePerDay: plan.freePerDay, todayCount: plan.todayCount, freeLeftToday: plan.freeLeftToday },
     msg: (req.query.msg || '').toString(),
     err: (req.query.err || '').toString(),
     need: Number(req.query.need) || 0,
@@ -454,12 +467,13 @@ app.get('/wallet/shot/:name', wrap(async (req, res) => {
   }
 }));
 
-// ---------- विधान सभा search (login zaroori; pehli 1 free; ₹10/नया मकान EPIC) ----------
+// ---------- विधान सभा search (login zaroori; pehli 1 free user, agent ko din me 5 free; ₹10/₹5 EPIC) ----------
 app.get('/vidhan-sabha', wrap(async (req, res) => {
   const ctx = await voterCtx(req);
   const isAdmin = ctx.isAdmin;
   let user = ctx.user;
   if (!isAdmin && !user) return res.redirect(voterLoginRedirect('/vidhan-sabha'));
+  const plan = (!isAdmin && user) ? await db.voterPlan(user.mobile) : null;
   const q = { house: (req.query.house || '').toString().trim() };
   const searched = Boolean(q.house);
   const unlockedNow = req.query.new === '1' || req.query.unlocked === '1';
@@ -470,11 +484,16 @@ app.get('/vidhan-sabha', wrap(async (req, res) => {
     if (exact.length || variants.length) {
       results = voterRows(voters.list, q.house);
       matchType = exact.length ? (variants.length ? 'variants' : 'exact') : 'variants';
-      // pehli FREE search sirf ab kharch hoti hai (results milne par) — keys unlock ho jayengi
-      if (!isAdmin && user && !user.freeUsed) {
+      // free search sirf results milne par kharch hoti hai:
+      //  - normal user: pehli 1 (lifetime)
+      //  - agent: din ke 5 free me se ek
+      if (!isAdmin && user && (plan.isAgent ? plan.freeLeftToday > 0 : !user.freeUsed)) {
         const keys = Array.from(new Set(results.map((r) => String(r.hk || '')).filter(Boolean)));
         await db.recordVoterSearch(user.mobile, keys);
         user = await db.findVoter(user.mobile) || user;
+      } else if (!isAdmin && user) {
+        // paid search bhi history + daily counter me jaye (unlock abhi nahi hota)
+        await db.recordVoterSearch(user.mobile, []);
       }
     }
   }
@@ -484,6 +503,7 @@ app.get('/vidhan-sabha', wrap(async (req, res) => {
     stats: listStats(voters.list),
     user: isAdmin ? null : user,
     isAdmin, unlockedNow,
+    plan: plan ? { isAgent: plan.isAgent, price: plan.price, freePerDay: plan.freePerDay, todayCount: plan.todayCount, freeLeftToday: plan.freeLeftToday } : null,
   }));
 }));
 
@@ -491,14 +511,15 @@ app.post('/vidhan-sabha/unlock', wrap(async (req, res) => {
   const vs = getVoterSession(req);
   const house = (req.body.house || '').toString().trim();
   if (!vs) return res.redirect(voterLoginRedirect('/vidhan-sabha?house=' + encodeURIComponent(house)));
+  const plan = await db.voterPlan(vs.user);
   const { exact, variants } = houseMatches(voters.list, houseKey(house));
   const keys = Array.from(new Set(exact.concat(variants).map((r) => String(r.hk || '')).filter(Boolean)));
   if (!keys.length) return res.redirect('/vidhan-sabha?house=' + encodeURIComponent(house));
   try {
-    await db.unlockHouseEpic(vs.user, keys, config.VOTER_SEARCH.EPIC_PRICE);
+    await db.unlockHouseEpic(vs.user, keys, plan.price);
     return res.redirect('/vidhan-sabha?house=' + encodeURIComponent(house) + '&unlocked=1');
   } catch (e) {
-    if (e && e.code === 'INSUFFICIENT_BALANCE') return res.redirect('/wallet?need=' + config.VOTER_SEARCH.EPIC_PRICE);
+    if (e && e.code === 'INSUFFICIENT_BALANCE') return res.redirect('/wallet?need=' + plan.price);
     return res.redirect('/wallet?err=' + encodeURIComponent((e && e.message) || 'अनलॉक नहीं हुआ।'));
   }
 }));
@@ -975,13 +996,17 @@ app.post('/admin/agents/delete', requireAdmin, wrap(async (req, res) => {
 
 // ---------- ADMIN: वॉलेट (voter EPIC recharge approvals) ----------
 app.get('/admin/wallet', requireAdmin, wrap(async (req, res) => {
-  const [txns, users] = await Promise.all([
+  const [txns, users, agents] = await Promise.all([
     db.listWalletTxns({ limit: 120 }),
     db.listVoterUsers(400),
+    db.listAgents(),
   ]);
   res.send(adminViews.walletAdminPage({
     txns, users,
+    agentMobiles: agents.filter((a) => a.active).map((a) => a.username),
     epicPrice: config.VOTER_SEARCH.EPIC_PRICE,
+    agentPrice: (config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.EPIC_PRICE) || 5,
+    agentFreePerDay: (config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5,
     msg: (req.query.msg || '').toString(),
     err: (req.query.err || '').toString(),
   }));

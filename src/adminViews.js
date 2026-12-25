@@ -614,7 +614,7 @@ function agentsPage({ agents, counts, msg }) {
   <div class="admin-head">
     <div>
       <h1>एजेंट प्रबंधन — Agent Management</h1>
-      <small style="color:var(--muted)">यहाँ से नया एजेंट बनाएँ। एजेंट को उसका <b>username (मोबाइल नंबर) + password</b> दे दें — वह <a href="/login" target="_blank">/login</a> से भरेगा। एजेंट जो भी फॉर्म भरेगा वह आवेदन उसी Agent ID पर रिकॉर्ड होगा और आपको हर आवेदन में "किसने भेजा" दिखेगा। एजेंट अपना पूरा रिकॉर्ड अपने पैनल में भी देख सकता है।</small>
+      <small style="color:var(--muted)">यहाँ से नया एजेंट बनाएँ। एजेंट को उसका <b>username (मोबाइल नंबर) + password</b> दे दें — वह <a href="/login" target="_blank">/login</a> से भरेगा। एजेंट जो भी फॉर्म भरेगा वह आवेदन उसी Agent ID पर रिकॉर्ड होगा और आपको हर आवेदन में "किसने भेजा" दिखेगा। एजेंट अपना पूरा रिकॉर्ड अपने पैनल में भी देख सकता है।<br>⭐ <b>मतदाता सूची रेट (एजेंटों के लिए)</b>: दिन में <b>${esc(String((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.FREE_PER_DAY) || 5))} खोजें मुफ़्त</b> (EPIC समेत), उसके बाद सिर्फ <b>₹${esc(String((config.AGENT_VOTER_SEARCH && config.AGENT_VOTER_SEARCH.EPIC_PRICE) || 5))}/नया मकान</b> — एजेंट अपने मोबाइल + पासवर्ड से /voter-login पर भी जा सकता है (वही रेट)।</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/admin">← Dashboard</a>
@@ -646,9 +646,11 @@ function agentsPage({ agents, counts, msg }) {
 }
 
 // ---------- WALLET admin (voter EPIC recharge approve + user balances) ----------
-function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err = '' } = {}) {
+function walletAdminPage({ txns = [], users = [], agentMobiles = [], epicPrice = 10, agentPrice = 5, agentFreePerDay = 5, msg = '', err = '' } = {}) {
+  const agentSet = new Set((agentMobiles || []).map(String));
   const pending = txns.filter((t) => t.status === 'pending' && t.type === 'credit');
   const history = txns.filter((t) => !(t.status === 'pending' && t.type === 'credit'));
+  const today = new Date().toDateString();
 
   const shotLink = (t) => t.shot
     ? `<a href="/wallet/shot/${encodeURIComponent(t.shot)}" target="_blank" rel="noopener" style="color:var(--blue2); font-weight:700;">📷 फोटो देखें</a>`
@@ -685,9 +687,11 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
 
   const userRows = users.map((u) => `
     <tr>
-      <td><b>${esc(u.mobile)}</b></td>
+      <td><b>${esc(u.mobile)}</b>${agentSet.has(String(u.mobile)) ? ' <span class="agent-tag" style="background:#fef9c3; color:#854d0e;">⭐ एजेंट</span>' : ''}</td>
       <td><b style="color:${(Number(u.balance) || 0) > 0 ? 'var(--green)' : '#b91c1c'}">₹${esc(String(u.balance || 0))}</b></td>
-      <td>${u.freeUsed ? 'हो चुकी' : '<b style="color:var(--green)">बाकी</b>'}</td>
+      <td>${agentSet.has(String(u.mobile))
+        ? `<b style="color:var(--green)">${u.daily && u.daily.date === today ? Math.max(0, agentFreePerDay - (Number(u.daily.count) || 0)) : agentFreePerDay}/${agentFreePerDay} आज बाकी</b> <small style="color:var(--muted)">— ₹${esc(String(agentPrice))}/मकान</small>`
+        : (u.freeUsed ? 'हो चुकी' : '<b style="color:var(--green)">बाकी</b>')}</td>
       <td>${(u.unlocked || []).length}</td>
       <td style="white-space:nowrap;">
         <a class="btn sm out" href="https://wa.me/91${esc(u.mobile)}" target="_blank" rel="noopener">WhatsApp</a>
@@ -701,7 +705,7 @@ function walletAdminPage({ txns = [], users = [], epicPrice = 10, msg = '', err 
   <div class="admin-head">
     <div>
       <h1>💰 वॉलेट — मतदाता EPIC रिचार्ज</h1>
-      <small style="color:var(--muted)">ग्राहक UPI QR स्कैन करके पैसा भेजता है, फिर <b>स्क्रीनशॉट अपलोड</b> या <b>UTR नंबर</b> जमा करता है — फोटो खोलकर जाँच करें और Approve करें (बैलेंस में जुड़ जाएगा)। EPIC = ₹${esc(String(epicPrice))}/मकान। दुकान पर नकद आए तो नीचे "सीधा जोड़ें" से manual credit करें।</small>
+      <small style="color:var(--muted)">ग्राहक UPI QR स्कैन करके पैसा भेजता है, फिर <b>स्क्रीनशॉट अपलोड</b> या <b>UTR नंबर</b> जमा करता है — फोटो खोलकर जाँच करें और Approve करें (बैलेंस में जुड़ जाएगा)। सामान्य खाता = ₹${esc(String(epicPrice))}/मकान • ⭐ एजेंट खाता = दिन में ${esc(String(agentFreePerDay))} मुफ़्त, बाद में ₹${esc(String(agentPrice))}/मकान। दुकान पर नकद आए तो नीचे "सीधा जोड़ें" से manual credit करें।</small>
     </div>
     <div class="acts">
       <a class="btn sm out" href="/admin">← Dashboard</a>
